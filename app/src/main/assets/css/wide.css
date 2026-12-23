@@ -55,3 +55,42 @@ html.lux-grid ytm-search ytm-item-section-renderer > lazy-list > :is(ytm-video-w
   width: auto !important;
 }
 html.lux-wide [data-lux="related"] > lazy-list { padding: 0 !important; }
+
+/* Docked comments and description: the list scrolls inside the panel instead of growing past it. */
+html.lux-wide :is(engagement-panel-section-list-renderer, ytm-engagement-panel-section-list-renderer,
+    .engagement-panel-section-list-background, .engagement-panel-container) {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  transform: none !important;
+}
+html.lux-wide .engagement-panel-section-list-header-wrapper { flex: 0 0 auto !important; }
+html.lux-wide .engagement-panel-content-wrapper {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+/* Unfolded channel pages: two columns as well. */
+html.lux-grid ytm-browse ytm-item-section-renderer > lazy-list,
+html.lux-grid ytm-browse ytm-vertical-list-renderer {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+html.lux-grid ytm-browse :is(ytm-item-section-renderer > lazy-list, ytm-vertical-list-renderer) > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+html.lux-grid ytm-browse :is(ytm-item-section-renderer > lazy-list, ytm-vertical-list-renderer) >
+    :is(ytm-compact-video-renderer, ytm-video-with-context-renderer, ytm-channel-featured-video-renderer, yt-lockup-view-model) {
+  grid-column: auto;
+  width: auto !important;
+}

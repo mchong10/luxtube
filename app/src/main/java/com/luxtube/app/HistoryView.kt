@@ -1,6 +1,7 @@
 package com.luxtube.app
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
@@ -22,7 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-/** Watch history as cards with the title over the thumbnail; two columns when unfolded. */
+/** Watch history, or just the unfinished videos, as cards with the title over the thumbnail; two columns when unfolded. */
 class HistoryView(
     context: Context,
     private val history: WatchHistory,
@@ -34,7 +35,9 @@ class HistoryView(
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private var items = emptyList<Watched>()
-    private val empty = Ui.text(context, "Nothing watched yet", 14f, R.color.text_dim)
+    private val empty = Ui.text(context, "", 14f, R.color.text_dim)
+    private val heading = Ui.text(context, "", 24f, R.color.text)
+    private var unfinishedOnly = false
     private val adapter = Cards()
     private val grid = GridView(context).apply {
         adapter = this@HistoryView.adapter
@@ -43,6 +46,7 @@ class HistoryView(
         setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(104))
         clipToPadding = false
         selector = GradientDrawable()
+        isVerticalScrollBarEnabled = false
         setOnItemClickListener { _, _, position, _ -> onPick(items[position]) }
     }
 
@@ -50,7 +54,7 @@ class HistoryView(
         setBackgroundColor(context.getColor(R.color.oled))
         isClickable = true
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(Ui.text(context, "History", 24f, R.color.text).apply {
+        column.addView(heading.apply {
             setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(8))
         })
         column.addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -59,12 +63,19 @@ class HistoryView(
         visibility = GONE
     }
 
-    fun open() {
-        items = history.all()
-        empty.visibility = if (items.isEmpty()) VISIBLE else GONE
-        adapter.notifyDataSetChanged()
+    fun open(unfinished: Boolean) {
+        unfinishedOnly = unfinished
+        heading.text = if (unfinished) "Continue watching" else "History"
+        empty.text = if (unfinished) "Nothing left unfinished" else "Nothing watched yet"
+        refresh()
         grid.setSelection(0)
         visibility = VISIBLE
+    }
+
+    private fun refresh() {
+        items = if (unfinishedOnly) history.unfinished() else history.all()
+        empty.visibility = if (items.isEmpty()) VISIBLE else GONE
+        adapter.notifyDataSetChanged()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -112,6 +123,19 @@ class HistoryView(
             ellipsize = TextUtils.TruncateAt.END
         }
 
+        val remove = ImageView(context).apply {
+            setImageResource(R.drawable.ic_close)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Remove from history"
+            imageTintList = ColorStateList.valueOf(context.getColor(R.color.text))
+            background = Ui.panel(context, R.color.oled).apply { alpha = 190 }
+            isFocusable = false // the card itself stays tappable
+        }
+        val progress = View(context).apply {
+            setBackgroundColor(context.getColor(R.color.red))
+            pivotX = 0f
+        }
+
         init {
             background = Ui.panel(context)
             setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
@@ -135,6 +159,10 @@ class HistoryView(
                 addView(detail)
             }
             frame.addView(labels, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+            frame.addView(progress, LayoutParams(MATCH_PARENT, context.dp(3), Gravity.BOTTOM))
+            frame.addView(remove, LayoutParams(context.dp(36), context.dp(36), Gravity.TOP or Gravity.END).apply {
+                setMargins(0, context.dp(6), context.dp(6), 0)
+            })
             addView(frame, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
     }
@@ -149,7 +177,14 @@ class HistoryView(
             val item = items[position]
             card.title.text = item.title
             val ago = DateUtils.getRelativeTimeSpanString(item.time)
-            card.detail.text = listOf(item.channel, ago).filter { it.isNotEmpty() }.joinToString(" · ")
+            val stopped = if (item.unfinished) "Stopped at ${DateUtils.formatElapsedTime(item.positionSec)}" else ""
+            card.detail.text = listOf(stopped, item.channel, ago.toString()).filter { it.isNotEmpty() }.joinToString(" · ")
+            card.progress.visibility = if (item.unfinished) View.VISIBLE else View.GONE
+            card.progress.scaleX = if (item.durationSec > 0) item.positionSec.toFloat() / item.durationSec else 0f
+            card.remove.setOnClickListener {
+                history.remove(item.id)
+                refresh()
+            }
             load(item.id, card.image)
             return card
         }

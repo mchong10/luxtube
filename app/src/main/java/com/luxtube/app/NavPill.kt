@@ -18,6 +18,7 @@ class NavPill(
     enum class Tab(val label: String, val icon: Int, val needsAccount: Boolean = false) {
         HOME("Home", R.drawable.ic_home),
         SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subs, true),
+        CONTINUE("Continue watching", R.drawable.ic_continue),
         HISTORY("History", R.drawable.ic_history),
         LIBRARY("Library", R.drawable.ic_library, true),
         SETTINGS("Settings", R.drawable.ic_settings),

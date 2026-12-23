@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -27,6 +28,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -44,6 +46,7 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import java.io.ByteArrayInputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -66,6 +69,7 @@ class MainActivity :
     private lateinit var navHandle: View
     private lateinit var miniBar: MiniBar
     private lateinit var miniTouch: View
+    private lateinit var miniBacking: View
     private lateinit var filterSheet: FilterSheet
     private lateinit var historyView: HistoryView
     private lateinit var watchHistory: WatchHistory
@@ -167,16 +171,26 @@ class MainActivity :
 
         historyView = HistoryView(this, watchHistory) { item ->
             showTab(NavPill.Tab.HOME, navigate = false)
-            active.load("${HOME}watch?v=${item.id}")
+            val from = if (item.unfinished) "&t=${item.positionSec}s" else ""
+            active.load("${HOME}watch?v=${item.id}$from")
         }
         add(historyView, 4, MATCH_PARENT, MATCH_PARENT)
         menu = SettingsMenu(this, settings, this)
         add(menu, 4, MATCH_PARENT, MATCH_PARENT)
 
+        // Solid from the mini player down, so the page does not show around it.
+        miniBacking = View(this).apply {
+            setBackgroundColor(getColor(R.color.oled))
+            isClickable = true
+        }
+        add(miniBacking, 7, MATCH_PARENT, dp(MINI_BOTTOM + MiniBar.HEIGHT + 8), Gravity.BOTTOM)
+
         miniBar = MiniBar(this, ::expand, { if (PlaybackHub.track.playing) pause() else play() }, ::closeMini)
         add(miniBar, 8, MATCH_PARENT, dp(MiniBar.HEIGHT), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(MINI_BOTTOM)) }
+        swipeAway(miniBar)
         // The shrunken page sits at elevation 9; this catches taps meant for it.
         miniTouch = View(this).apply { setOnClickListener { expand() } }
+        swipeAway(miniTouch)
         add(miniTouch, 10, dp(MiniBar.VIDEO_WIDTH), dp(MiniBar.HEIGHT), Gravity.BOTTOM or Gravity.START)
             .apply { setMargins(dp(8), 0, 0, dp(MINI_BOTTOM)) }
 
@@ -265,12 +279,16 @@ class MainActivity :
         nav.visibility = if (showNav) View.VISIBLE else View.GONE
         scrim.visibility = if (showNav && !navScrolledAway) View.VISIBLE else View.GONE
         navHandle.visibility = if (chrome && navPutAway) View.VISIBLE else View.GONE
-        nav.translationY = if (navScrolledAway && overlay == null) dp(96).toFloat() else 0f
+        nav.translationY = if (navScrolledAway && overlay == null && small == null) dp(96).toFloat() else 0f
+        scrim.visibility = if (scrim.visibility == View.VISIBLE && small == null) View.VISIBLE else View.GONE
 
         val barShown = small != null && chrome
         miniBar.visibility = if (barShown) View.VISIBLE else View.GONE
         miniTouch.visibility = miniBar.visibility
+        miniBacking.visibility = miniBar.visibility
         val drop = miniDrop()
+        // The backing shrinks with the space below the mini player.
+        miniBacking.translationY = drop
         miniBar.translationY = drop
         miniTouch.translationY = drop
         if (inPip) {
@@ -282,9 +300,31 @@ class MainActivity :
     }
 
     /** How far the mini player moves down when the bar below it is gone. */
-    private fun miniDrop() = if (navPutAway) dp(MINI_BOTTOM - 28).toFloat()
-    else if (navScrolledAway && overlay == null) dp(MINI_BOTTOM - 8).toFloat()
-    else 0f
+    private fun miniDrop() = if (navPutAway) dp(MINI_BOTTOM - 28).toFloat() else 0f
+
+    /** A tap opens the video again; a downward swipe closes it. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun swipeAway(view: View) {
+        var downY = 0f
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> downY = event.rawY
+                MotionEvent.ACTION_UP ->
+                    if (event.rawY - downY > dp(24)) closeMini() else if (abs(event.rawY - downY) < dp(12)) v.performClick()
+            }
+            true
+        }
+    }
+
+    /** Only a swipe that begins on the video (or the bar above it) puts it in the mini player. */
+    override fun onSwipeDown(pane: WebPane, startY: Float) {
+        if (pane !== active || fullscreenView != null || !canMinimise()) return
+        val density = resources.displayMetrics.density
+        val width = pane.view.width / density
+        val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && width >= 700
+        val videoWidth = if (wide) width - maxOf(280f, width * 0.36f) else width
+        if (startY / density <= 48 + videoWidth * 9 / 16) minimise()
+    }
 
     private fun place(view: View, shrunk: Boolean) {
         val width = content.width - content.paddingLeft - content.paddingRight
@@ -344,6 +384,7 @@ class MainActivity :
         val there = browser.view.url
         if (there == null || there == BLANK || browser.path == "/watch") browser.startAt(previousPage(playing))
         playing.call("setCompact(true)")
+        browser.call("setBottom(176)")
         miniBar.show(PlaybackHub.track)
         page = NavPill.Tab.HOME
         nav.select(page)
@@ -361,6 +402,7 @@ class MainActivity :
         active = playing
         mini = null
         playing.call("setCompact(false)")
+        playing.call("setBottom(96)")
         nav.showFilters(false)
         arrange()
     }
@@ -371,6 +413,7 @@ class MainActivity :
         spare = playing
         playing.call("setCompact(false)")
         playing.load(BLANK)
+        active.call("setBottom(96)")
         stopPlaybackService()
         PlaybackHub.publish(Track())
         arrange()
@@ -421,6 +464,7 @@ class MainActivity :
 
     override fun onFinished(pane: WebPane, url: String) {
         if (mini === pane) pane.call("setCompact(true)")
+        if (mini != null && pane === active) pane.call("setBottom(176)")
         val now = isSignedIn()
         if (now != signedIn && Uri.parse(url).host?.endsWith("youtube.com") == true) {
             signedIn = now
@@ -546,7 +590,7 @@ class MainActivity :
         PlaybackHub.publish(track)
         miniBar.show(track)
         updatePip()
-        if (track.playing && settings[Feature.HISTORY]) watchHistory.record(track.videoId, track.title, track.channel)
+        if (settings[Feature.HISTORY]) watchHistory.record(track)
         if (track.playing && !serviceRunning && settings[Feature.BACKGROUND]) {
             // Android only allows this while we are visible; if refused, try on the next update.
             serviceRunning = runCatching {
@@ -633,15 +677,17 @@ class MainActivity :
 
     override fun onStart() {
         super.onStart()
+        player.call("setHeld(false)")
         windowInfo.addWindowLayoutInfoListener(this, mainExecutor, layoutConsumer)
     }
 
     override fun onStop() {
         windowInfo.removeWindowLayoutInfoListener(layoutConsumer)
         CookieManager.getInstance().flush()
+        watchHistory.save()
         super.onStop()
         // With background play on, the WebView is intentionally left running.
-        if (!settings[Feature.BACKGROUND]) pause()
+        if (settings[Feature.BACKGROUND]) player.call("setHeld(true)") else pause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -706,7 +752,9 @@ class MainActivity :
     /** History and Settings lie over the page; the other tabs are pages of their own. */
     private fun showTab(next: NavPill.Tab, navigate: Boolean = true) {
         val before = overlay
-        overlay = next.takeIf { it == NavPill.Tab.HISTORY || it == NavPill.Tab.SETTINGS }
+        overlay = next.takeIf {
+            it == NavPill.Tab.HISTORY || it == NavPill.Tab.CONTINUE || it == NavPill.Tab.SETTINGS
+        }
         if (overlay == null) {
             page = next
             if (navigate) {
@@ -721,7 +769,11 @@ class MainActivity :
         }
         nav.select(overlay ?: page)
         navScrolledAway = false
-        if (overlay == NavPill.Tab.HISTORY) historyView.open() else historyView.visibility = View.GONE
+        if (overlay == NavPill.Tab.HISTORY || overlay == NavPill.Tab.CONTINUE) {
+            historyView.open(unfinished = overlay == NavPill.Tab.CONTINUE)
+        } else {
+            historyView.visibility = View.GONE
+        }
         if (overlay == NavPill.Tab.SETTINGS && before != NavPill.Tab.SETTINGS) settingsOnOpen = settings.snapshot()
         if (overlay == NavPill.Tab.SETTINGS) menu.open() else menu.visibility = View.GONE
         arrange()
@@ -816,6 +868,22 @@ class MainActivity :
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
             startActivity(Intent.createChooser(send, "Share layout report"))
         }
+    }
+
+    override fun onClearSearchHistory() {
+        closeMini()
+        // Signed out, YouTube remembers searches in site data and against its visitor cookies.
+        val cookies = CookieManager.getInstance()
+        listOf("VISITOR_INFO1_LIVE", "VISITOR_PRIVACY_METADATA", "YSC").forEach {
+            cookies.setCookie(HOME, "$it=; Max-Age=0; Domain=.youtube.com; Path=/; Secure")
+        }
+        cookies.flush()
+        active.call("clearSiteData()")
+        Toast.makeText(this, "Search history cleared", Toast.LENGTH_SHORT).show()
+        active.view.postDelayed({
+            showTab(NavPill.Tab.HOME, navigate = false)
+            active.startAt(HOME)
+        }, 500)
     }
 
     // --- Account ---

@@ -31,9 +31,9 @@ ytm-video-preview-portal,
 /* Mini player and picture-in-picture: nothing but the video */
 html.lux-mini ytm-app,
 html.lux-mini #player-control-container,
-html.lux-mini .ytp-chrome-top,
-html.lux-mini .ytp-chrome-bottom,
-html.lux-mini .ytp-caption-window-container { visibility: hidden !important; }
+html.lux-mini #player-endscreen-container,
+html.lux-mini #player-thumbnail-overlay,
+html.lux-mini #movie_player > :not(.html5-video-container) { display: none !important; }
 html.lux-mini #player-container-id {
   position: fixed !important;
   inset: 0 !important;
@@ -52,3 +52,7 @@ html.lux-mini #player-container-id video {
   height: 100% !important;
   object-fit: contain !important;
 }
+
+/* No scroll bars */
+::-webkit-scrollbar { display: none !important; }
+* { scrollbar-width: none !important; }

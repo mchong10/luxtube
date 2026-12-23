@@ -8,7 +8,7 @@ A small Android WebView client for m.youtube.com. No account, no third-party bac
 - Fullscreen swipes: left side for brightness, right side for volume
 - Fold and unfold without reloading the page
 - OLED black with a pastel red accent; Shorts, app promos and (signed out) account buttons hidden
-- Mini player, picture-in-picture and optional Google sign-in (Google may refuse it in apps)
+- Continue watching, like count, mini player, picture-in-picture and optional Google sign-in (Google may refuse it in apps)
 - Home and search cards with the title over the thumbnail
 - Two columns on the unfolded screen, for the feed and the watch page
 - Icon bar (swipe down to hide) with Home, on-device watch history and settings (switches, data clearing, layout report)

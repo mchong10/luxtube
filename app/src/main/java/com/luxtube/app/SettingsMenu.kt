@@ -29,6 +29,7 @@ class SettingsMenu(
         fun isSignedIn(): Boolean
         fun onSignIn()
         fun onSignOut()
+        fun onClearSearchHistory()
     }
 
     private val column = LinearLayout(context).apply {
@@ -39,6 +40,7 @@ class SettingsMenu(
     init {
         setBackgroundColor(context.getColor(R.color.oled))
         isClickable = true
+        isVerticalScrollBarEnabled = false
         isFillViewport = true
         // Keep a readable width on the unfolded screen.
         val width = minOf(resources.displayMetrics.widthPixels, context.dp(520))
@@ -58,6 +60,7 @@ class SettingsMenu(
         section("Features")
         Feature.entries.forEach { column.addView(toggle(it), spaced()) }
         section("Data")
+        column.addView(Ui.button(context, "Clear search history") { actions.onClearSearchHistory() }, spaced())
         Clear.entries.forEach { column.addView(clearButton(it), spaced()) }
         section("Troubleshooting")
         column.addView(Ui.button(context, "Share layout report") { actions.onShareLayoutReport() }, spaced())

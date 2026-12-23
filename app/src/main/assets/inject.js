@@ -23,23 +23,61 @@
     });
   }
 
-  /* ---------- Remove ad data before the player sees it ---------- */
-  if (CONFIG.adBlock) {
-    var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
-    function prune(data) {
-      if (data && typeof data === 'object') {
-        [data, data.playerResponse].forEach(function (o) {
-          if (o) AD_KEYS.forEach(function (k) { if (k in o) delete o[k]; });
+  /* ---------- Page data: drop ads, note the subscriber count ---------- */
+  var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+  function prune(data) {
+    if (CONFIG.adBlock && data && typeof data === 'object') {
+      [data, data.playerResponse].forEach(function (o) {
+        if (o) AD_KEYS.forEach(function (k) { if (k in o) delete o[k]; });
+      });
+    }
+    return data;
+  }
+  // Depth and size are bounded so a large response cannot stall the page.
+  function walk(value, visit) {
+    var budget = 60000;
+    (function step(v, path, depth) {
+      if (depth > 24 || --budget < 0) return;
+      if (v && typeof v === 'object') {
+        for (var k in v) step(v[k], path + '.' + k, depth + 1);
+      } else if (typeof v === 'string') {
+        visit(v, path);
+      }
+    })(value, '', 0);
+  }
+  var owner = { id: '', subs: '' };
+  var mediaKeys = [];
+  function harvest(data) {
+    try {
+      var c = data && data.contents;
+      if (c && (c.singleColumnWatchNextResults || c.twoColumnWatchNextResults)) {
+        var endpoint = data.currentVideoEndpoint && data.currentVideoEndpoint.watchEndpoint;
+        var found = '';
+        walk([data.contents, data.engagementPanels], function (v) {
+          if (!found && /^[\d.,]+\s?([KMB]|thousand|million|billion)?\s?subscribers?$/i.test(v)) found = v;
+        });
+        owner = { id: (endpoint && endpoint.videoId) || '', subs: found };
+      }
+      // Which fields carry comment pictures, for the layout report. Field names only.
+      if (data && (data.frameworkUpdates || data.onResponseReceivedEndpoints)) {
+        walk(data, function (v, path) {
+          if (mediaKeys.length >= 12 || !/gif|giphy|tenor|sticker|attachment/i.test(path + ' ' + v)) return;
+          var key = path.replace(/\.\d+(?=\.|$)/g, '[]');
+          if (/comment/i.test(key) && mediaKeys.indexOf(key) < 0) mediaKeys.push(key);
         });
       }
-      return data;
-    }
-    var parse = JSON.parse;
-    JSON.parse = function () { return prune(parse.apply(this, arguments)); };
-    if (window.Response) {
-      var json = Response.prototype.json;
-      Response.prototype.json = function () { return json.apply(this, arguments).then(prune); };
-    }
+    } catch (e) { /* diagnostics must never break the page */ }
+    return data;
+  }
+  var parse = JSON.parse;
+  JSON.parse = function () { return harvest(prune(parse.apply(this, arguments))); };
+  if (window.Response) {
+    var json = Response.prototype.json;
+    Response.prototype.json = function () {
+      return json.apply(this, arguments).then(function (d) { return harvest(prune(d)); });
+    };
+  }
+  if (CONFIG.adBlock) {
     var initial;
     try {
       Object.defineProperty(window, 'ytInitialPlayerResponse', {
@@ -49,6 +87,43 @@
       });
     } catch (e) { /* declared by the page already */ }
   }
+
+  /* ---------- Keep playing while nobody can see the page ---------- */
+  // In the mini player, picture-in-picture or with the screen off there is nothing to tap, so a
+  // pause from YouTube's own code is ignored. The app, media buttons and the system still pause.
+  var held = false, compact = false, allowPause = false;
+  var pauses = [], scriptPauseAt = 0;
+  function note(what) {
+    pauses.push(new Date().toISOString().slice(11, 19) + ' ' + what + (compact ? ' mini' : '') + (held ? ' hidden' : ''));
+    if (pauses.length > 12) pauses.shift();
+  }
+  function allowed(fn) {
+    return function () {
+      var before = allowPause;
+      allowPause = true;
+      try { return fn.apply(this, arguments); } finally { allowPause = before; }
+    };
+  }
+  if (window.HTMLMediaElement) {
+    var nativePause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function () {
+      if (!allowPause && (held || compact)) { note('ignored a page pause'); return; }
+      scriptPauseAt = Date.now();
+      return nativePause.apply(this, arguments);
+    };
+    document.addEventListener('pause', function (e) {
+      if (e.target && !e.target.ended) note(Date.now() - scriptPauseAt < 500 ? 'paused by script' : 'paused by system');
+    }, true);
+  }
+  if (navigator.mediaSession && navigator.mediaSession.setActionHandler) {
+    var setHandler = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+    try {
+      navigator.mediaSession.setActionHandler = function (action, handler) {
+        setHandler(action, handler ? allowed(handler) : handler);
+      };
+    } catch (e) { /* locked */ }
+  }
+  api.setHeld = function (on) { held = !!on; };
 
   /* ---------- Theme ---------- */
   function ensureStyle() {
@@ -146,7 +221,7 @@
   function stopPreview(v) {
     if (location.pathname === '/watch') return false;
     if (!v.muted && !v.closest('ytm-video-preview, ytm-video-preview-portal, #video-preview-portal, .inline-on-thumbnail')) return false;
-    if (!v.paused) { heldBack = v; v.pause(); }
+    if (!v.paused) { heldBack = v; allowed(function () { v.pause(); })(); }
     return true;
   }
 
@@ -164,7 +239,7 @@
 
   /* ---------- Controls used by the lock screen ---------- */
   api.play = function () { var v = video(); if (v) v.play(); };
-  api.pause = function () { var v = video(); if (v) v.pause(); };
+  api.pause = allowed(function () { var v = video(); if (v) v.pause(); });
   api.seek = function (seconds) { var v = video(); if (v) v.currentTime = seconds; };
   function click(selector) {
     var el = document.querySelector(selector);
@@ -243,7 +318,6 @@
   // Panels open on a tap without always adding elements, so look again shortly after one.
   document.addEventListener('click', function () { setTimeout(layout, 60); setTimeout(layout, 450); }, true);
 
-  var compact = false;
   api.setCompact = function (on) {
     compact = !!on;
     document.documentElement.classList.toggle('lux-mini', compact);
@@ -266,7 +340,7 @@
       lastHeight = -1;
       return;
     }
-    if (watching && heldBack) { var held = heldBack; heldBack = null; held.play(); }
+    if (watching && heldBack) { var resume = heldBack; heldBack = null; resume.play(); }
     var roomy = !!CONFIG.wide && window.innerWidth >= WIDE_FROM;
     if (watching !== root.classList.contains('lux-watch')) root.classList.toggle('lux-watch', watching);
     if ((roomy && !watching) !== root.classList.contains('lux-grid')) root.classList.toggle('lux-grid', roomy && !watching);
@@ -321,6 +395,52 @@
       card.setAttribute('data-lux-art', '');
     });
   }
+
+  /* ---------- Under the video: channel name, subscribers, like count ---------- */
+  function setText(el, value) { if (el.textContent !== value) el.textContent = value; }
+  function decorateOwner() {
+    if (location.pathname !== '/watch') return;
+    var box = document.querySelector('.ytCompactifyVideoActionBarViewModelChannelBarContainer');
+    if (box) {
+      var i = info();
+      var label = box.querySelector('.lux-owner');
+      if (!label) {
+        label = document.createElement('div');
+        label.className = 'lux-owner';
+        label.appendChild(document.createElement('b'));
+        label.appendChild(document.createElement('span'));
+        label.addEventListener('click', function () {
+          var avatar = box.querySelector('.ytSpecAvatarShapeButton, avatar-view-model');
+          if (avatar) avatar.click();
+        });
+        box.appendChild(label);
+      }
+      setText(label.firstChild, i.channel);
+      setText(label.lastChild, !owner.id || owner.id === i.id ? owner.subs : '');
+    }
+    var like = document.querySelector('ytm-slim-video-metadata-section-renderer like-button-view-model');
+    if (!like || !CONFIG.likes) return;
+    var parts = document.querySelectorAll('.ytVideoSubtitleViewModelSubstring');
+    var count = '';
+    for (var n = 0; n < parts.length && !count; n++) {
+      var m = /^\s*([\d.,]+\s?[KMB]?)\s+likes?\b/i.exec(parts[n].textContent);
+      if (m) count = m[1];
+    }
+    if (count && like.getAttribute('data-lux-likes') !== count) like.setAttribute('data-lux-likes', count);
+    if (!count && like.hasAttribute('data-lux-likes')) like.removeAttribute('data-lux-likes');
+  }
+
+  /* Room under the last item, so the mini player does not cover it. */
+  api.setBottom = function (px) {
+    var app = document.querySelector('ytm-app');
+    if (app) app.style.setProperty('padding-bottom', px + 'px', 'important');
+  };
+
+  // YouTube's drag-to-dismiss would otherwise swallow scrolling in a docked panel.
+  window.addEventListener('touchmove', function (e) {
+    if (document.documentElement.classList.contains('lux-wide') && e.target.closest &&
+        e.target.closest('.engagement-panel-content-wrapper')) e.stopImmediatePropagation();
+  }, { capture: true, passive: true });
 
   /* ---------- Red icons that ignore the CSS variables ---------- */
   function isRed(colour) {
@@ -399,6 +519,9 @@
                  Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
       for (var i = 0; i < el.children.length && i < 5; i++) walk(el.children[i], depth + 1);
     })(document.body, 0);
+    lines.push('pauses: ' + (pauses.join('; ') || 'none'));
+    lines.push('comment media fields: ' + (mediaKeys.join(' ') || 'none seen'));
+    try { lines.push('storage keys: ' + Object.keys(localStorage).slice(0, 30).join(' ')); } catch (e) { /* blocked */ }
     return lines.join('\n');
   };
 
@@ -410,6 +533,7 @@
     skipAds();
     layout();
     decorateCards();
+    decorateOwner();
     recolour();
     announceFilters();
   }

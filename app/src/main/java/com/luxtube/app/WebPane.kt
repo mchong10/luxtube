@@ -28,6 +28,7 @@ class WebPane(context: Context, private val host: Host) {
     interface Host {
         fun intercept(request: WebResourceRequest): WebResourceResponse?
         fun onExternalLink(url: Uri)
+        fun onSwipeDown(pane: WebPane, startY: Float)
         fun onCommit(pane: WebPane)
         fun onStarted(pane: WebPane)
         fun onFinished(pane: WebPane, url: String)
@@ -56,6 +57,9 @@ class WebPane(context: Context, private val host: Host) {
 
     init {
         view.setBackgroundColor(context.getColor(R.color.oled))
+        view.isVerticalScrollBarEnabled = false
+        view.isHorizontalScrollBarEnabled = false
+        view.onLongSwipeDown = { host.onSwipeDown(this, it) }
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

@@ -12,6 +12,7 @@ enum class Feature(val key: String, val title: String, val hint: String, val def
     MINI("mini", "Mini player", "Swipe back to keep watching in a bar", true),
     PIP("pip", "Picture-in-picture", "Float the video when you leave the app", true),
     HISTORY("history", "Watch history", "Saved on this device only", true),
+    LIKES("likes", "Like count", "Show it beside the like button", true),
     HIDE_SHORTS("hideShorts", "Hide Shorts", "Shelves and tabs", true),
     HIDE_COMMENTS("hideComments", "Hide comments", "Comment section", false),
     HIDE_RELATED("hideRelated", "Hide suggestions", "Videos related to the one playing", false),
