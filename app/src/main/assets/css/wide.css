@@ -23,7 +23,6 @@ html.lux-wide ytm-watch {
   width: auto !important;
   margin-right: var(--lux-side) !important;
 }
-html.lux-wide ytm-engagement-panel { right: var(--lux-side) !important; width: auto !important; }
 html.lux-wide [data-lux="related"] {
   display: block;
   position: fixed !important;
@@ -34,8 +33,7 @@ html.lux-wide [data-lux="related"] {
   overflow-y: auto !important;
   overscroll-behavior: contain;
   background: #000 !important;
-  border-left: 1px solid #313244;
-  padding: 0 8px 88px !important;
+  padding: 8px 12px 96px 4px !important;
   box-sizing: border-box;
   z-index: 3;
 }
@@ -56,3 +54,4 @@ html.lux-grid ytm-search ytm-item-section-renderer > lazy-list > :is(ytm-video-w
   grid-column: auto;
   width: auto !important;
 }
+html.lux-wide [data-lux="related"] > lazy-list { padding: 0 !important; }

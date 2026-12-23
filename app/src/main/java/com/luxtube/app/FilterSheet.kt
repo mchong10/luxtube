@@ -16,7 +16,7 @@ class FilterSheet(context: Context) : FrameLayout(context) {
     }
 
     init {
-        setBackgroundColor(context.getColor(R.color.scrim) and 0x99FFFFFF.toInt())
+        setBackgroundColor(context.getColor(R.color.oled) and 0x99FFFFFF.toInt())
         val scroll = ScrollView(context).apply {
             background = Ui.panel(context)
             isClickable = true
@@ -37,10 +37,10 @@ class FilterSheet(context: Context) : FrameLayout(context) {
                 onPick(index)
             }
             if (selected) {
-                button.background = Ui.panel(context, R.color.red, R.color.red)
-                button.setTextColor(context.getColor(R.color.crust))
+                button.background = Ui.panel(context, R.color.red)
+                button.setTextColor(context.getColor(R.color.oled))
             } else {
-                button.background = Ui.panel(context)
+                button.background = Ui.panel(context, R.color.surface2)
                 button.setTextColor(context.getColor(R.color.text))
             }
             column.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })

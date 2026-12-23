@@ -26,6 +26,9 @@ class SettingsMenu(
     interface Actions {
         fun onClear(what: Clear)
         fun onShareLayoutReport()
+        fun isSignedIn(): Boolean
+        fun onSignIn()
+        fun onSignOut()
     }
 
     private val column = LinearLayout(context).apply {
@@ -34,7 +37,7 @@ class SettingsMenu(
     }
 
     init {
-        setBackgroundColor(context.getColor(R.color.scrim))
+        setBackgroundColor(context.getColor(R.color.oled))
         isClickable = true
         isFillViewport = true
         // Keep a readable width on the unfolded screen.
@@ -45,12 +48,18 @@ class SettingsMenu(
 
     fun open() {
         column.removeAllViews()
-        column.addView(Ui.text(context, "SETTINGS", 22f, R.color.red))
-        section("FEATURES")
+        column.addView(Ui.text(context, "Settings", 24f, R.color.text))
+        section("Account")
+        val signedIn = actions.isSignedIn()
+        column.addView(Ui.button(context, if (signedIn) "Sign out" else "Sign in with Google") {
+            if (signedIn) actions.onSignOut() else actions.onSignIn()
+        }, spaced())
+        column.addView(Ui.text(context, "Google may refuse sign-in inside apps.", 11f, R.color.text_dim), spaced())
+        section("Features")
         Feature.entries.forEach { column.addView(toggle(it), spaced()) }
-        section("DATA")
+        section("Data")
         Clear.entries.forEach { column.addView(clearButton(it), spaced()) }
-        section("TROUBLESHOOTING")
+        section("Troubleshooting")
         column.addView(Ui.button(context, "Share layout report") { actions.onShareLayoutReport() }, spaced())
         scrollTo(0, 0)
         visibility = View.VISIBLE
@@ -64,7 +73,7 @@ class SettingsMenu(
         val state = Ui.text(context, "", 14f)
         fun paint() {
             val on = settings[feature]
-            state.text = if (on) "[ON ]" else "[OFF]"
+            state.text = if (on) "On" else "Off"
             state.setTextColor(context.getColor(if (on) R.color.green else R.color.text_dim))
         }
         paint()
@@ -76,7 +85,7 @@ class SettingsMenu(
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.panel(context)
-            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+            setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
             addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(state)
             isClickable = true

@@ -1,25 +1,34 @@
 package com.luxtube.app
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.Gravity
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.MotionEvent
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 
-/** Floating bottom bar: the three tabs, plus a filter button when the page offers filters. */
+/** Floating bottom bar of icons. Swipe it down to put it away. */
 class NavPill(
     context: Context,
     onTab: (Tab) -> Unit,
     onFilters: () -> Unit,
+    private val onSwipedDown: () -> Unit,
 ) : LinearLayout(context) {
 
-    enum class Tab(val label: String) { HOME("Home"), HISTORY("History"), SETTINGS("Settings") }
+    enum class Tab(val label: String, val icon: Int, val needsAccount: Boolean = false) {
+        HOME("Home", R.drawable.ic_home),
+        SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subs, true),
+        HISTORY("History", R.drawable.ic_history),
+        LIBRARY("Library", R.drawable.ic_library, true),
+        SETTINGS("Settings", R.drawable.ic_settings),
+    }
 
-    private val tabs: Map<Tab, TextView>
-    private val filters = item("Filters") { onFilters() }.apply {
+    private val tabs: Map<Tab, ImageView>
+    private val filters = item("Filters", R.drawable.ic_filter) { onFilters() }.apply {
         background = Ui.panel(context)
         visibility = GONE
     }
+    private var downY = 0f
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -28,27 +37,46 @@ class NavPill(
             setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
         }
         tabs = Tab.entries.associateWith { tab ->
-            item(tab.label) { onTab(tab) }.also { pill.addView(it, LayoutParams(WRAP_CONTENT, context.dp(44))) }
+            item(tab.label, tab.icon) { onTab(tab) }.also { pill.addView(it, LayoutParams(context.dp(56), context.dp(44))) }
         }
         addView(pill)
-        addView(filters, LayoutParams(WRAP_CONTENT, context.dp(52)).apply { marginStart = context.dp(8) })
+        addView(filters, LayoutParams(context.dp(52), context.dp(52)).apply { marginStart = context.dp(8) })
+        setSignedIn(false)
         select(Tab.HOME)
     }
 
-    private fun item(label: String, onClick: () -> Unit) = Ui.text(context, label, 13f).apply {
-        gravity = Gravity.CENTER
-        setPadding(context.dp(14), 0, context.dp(14), 0)
+    private fun item(label: String, icon: Int, onClick: () -> Unit) = ImageView(context).apply {
+        setImageResource(icon)
+        scaleType = ImageView.ScaleType.CENTER
+        contentDescription = label
+        imageTintList = ColorStateList.valueOf(context.getColor(R.color.text))
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
     }
 
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) downY = ev.rawY
+        return ev.actionMasked == MotionEvent.ACTION_MOVE && ev.rawY - downY > context.dp(16)
+    }
+
+    @Suppress("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) downY = ev.rawY
+        if (ev.actionMasked == MotionEvent.ACTION_UP && ev.rawY - downY > context.dp(16)) onSwipedDown()
+        return true
+    }
+
     fun select(selected: Tab) {
         tabs.forEach { (tab, view) ->
             val on = tab == selected
-            view.setTextColor(context.getColor(if (on) R.color.crust else R.color.text))
-            view.background = if (on) Ui.panel(context, R.color.red, R.color.red) else null
+            view.imageTintList = ColorStateList.valueOf(context.getColor(if (on) R.color.oled else R.color.text))
+            view.background = if (on) Ui.panel(context, R.color.red) else null
         }
+    }
+
+    fun setSignedIn(signedIn: Boolean) {
+        tabs.forEach { (tab, view) -> view.visibility = if (tab.needsAccount && !signedIn) GONE else VISIBLE }
     }
 
     fun showFilters(show: Boolean) {

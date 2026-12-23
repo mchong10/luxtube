@@ -8,9 +8,10 @@ class PageScripts(private val context: Context) {
     private fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
 
     /** Self-contained script, safe to run more than once on the same page. */
-    fun build(enabled: Set<Feature>): String {
+    fun build(enabled: Set<Feature>, signedIn: Boolean): String {
         val sheets = listOfNotNull(
             "base",
+            "signedout".takeIf { !signedIn },
             "ads".takeIf { Feature.AD_BLOCK in enabled },
             "theme".takeIf { Feature.THEME in enabled },
             "shorts".takeIf { Feature.HIDE_SHORTS in enabled },

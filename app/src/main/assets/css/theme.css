@@ -1,20 +1,12 @@
-/* Catppuccin Mocha accents on OLED black, light rounding, JetBrains Mono. */
-@font-face {
-  font-family: "LuxMono";
-  src: url("https://m.youtube.com/__luxtube__/font.ttf") format("truetype");
-  font-weight: 100 800;
-  font-display: swap;
-}
-
+/* OLED black, soft panels without outlines, one pastel red accent. */
 html, html[dark], [dark] {
   --lux-red: #f38ba8;
   --lux-rosewater: #f5e0dc;
   --lux-peach: #fab387;
-  --lux-text: #cdd6f4;
-  --lux-subtext: #a6adc8;
-  --lux-panel: #181825;
-  --lux-line: #313244;
-  --lux-radius: 6px;
+  --lux-text: #ededf2;
+  --lux-subtext: #9b9ba6;
+  --lux-panel: #101014;
+  --lux-panel2: #1b1b21;
 
   --yt-spec-base-background: #000 !important;
   --yt-spec-raised-background: var(--lux-panel) !important;
@@ -22,8 +14,10 @@ html, html[dark], [dark] {
   --yt-spec-inverted-background: var(--lux-text) !important;
   --yt-spec-text-primary: var(--lux-text) !important;
   --yt-spec-text-secondary: var(--lux-subtext) !important;
-  --yt-spec-additive-background: rgba(205, 214, 244, 0.08) !important;
-  --yt-spec-badge-chip-background: rgba(205, 214, 244, 0.08) !important;
+  --yt-spec-additive-background: rgba(255, 255, 255, 0.07) !important;
+  --yt-spec-badge-chip-background: rgba(255, 255, 255, 0.07) !important;
+  --yt-spec-outline: transparent !important;
+  --yt-spec-10-percent-layer: transparent !important;
   --yt-spec-general-background-a: #000 !important;
   --yt-spec-general-background-b: #000 !important;
   --yt-spec-general-background-c: #000 !important;
@@ -47,39 +41,57 @@ html, html[dark], [dark] {
   color-scheme: dark;
 }
 
-*:not(html):not(body) { border-radius: var(--lux-radius) !important; }
-html.lux-wide #player-container-id, :fullscreen, :fullscreen * { border-radius: 0 !important; }
-html, body, body *, input, button, textarea {
-  font-family: "LuxMono", monospace !important;
-  letter-spacing: -0.02em !important;
-}
+*:not(html):not(body) { border-radius: 6px !important; }
+/* no divider lines anywhere; spinners are drawn with borders, so they are left alone */
+*:not([class*="pinner"]) { border-color: transparent !important; }
+html.lux-wide #player-container-id, html.lux-mini *, :fullscreen, :fullscreen * { border-radius: 0 !important; }
 html, body, ytm-app, ytm-browse, ytm-watch, ytm-search { background-color: #000 !important; }
+hr, ytm-chip-divider-renderer { display: none !important; }
 
 /* ---------- Top bar ---------- */
-ytm-mobile-topbar-renderer, .mobile-topbar-header-background { background: #000 !important; }
-header.mobile-topbar-header { background: #000 !important; }
+ytm-mobile-topbar-renderer, .mobile-topbar-header-background, header.mobile-topbar-header { background: #000 !important; }
+ytm-mobile-topbar-renderer { box-shadow: none !important; }
 html:not(.lux-watch) header.mobile-topbar-header {
   background: var(--lux-panel) !important;
-  border: 1px solid var(--lux-line) !important;
   height: 44px !important;
-  margin: 4px 10px 0 !important;
+  margin: 4px 12px 0 !important;
 }
-ytm-home-logo c3-icon, ytm-home-logo svg, #home-icon { display: none !important; }
+ytm-home-logo c3-icon, ytm-home-logo svg, #home-icon, .mobile-topbar-title { display: none !important; }
+ytm-home-logo { display: flex !important; align-items: center !important; height: 100% !important; }
 button.mobile-topbar-header-endpoint {
   display: flex !important;
   align-items: center !important;
   height: 100% !important;
   min-height: 0 !important;
-  padding: 0 12px !important;
+  padding: 0 10px 0 14px !important;
 }
 button.mobile-topbar-header-endpoint::after {
-  content: "LUXTUBE";
-  color: var(--lux-red);
-  font-weight: 700;
-  font-size: 16px;
-  line-height: 1;
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: var(--lux-red);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.8Q7 3.6 9 4.7L19 10.7Q21 12 19 13.3L9 19.3Q7 20.4 7 18.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-ytm-home-logo { display: flex !important; align-items: center !important; height: 100% !important; }
+.mobile-topbar-header-content {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+}
+button.topbar-button-search-button {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: auto !important;
+  height: 36px !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 10px;
+  margin: 0 4px !important;
+  padding: 0 12px !important;
+  background: var(--lux-panel2) !important;
+}
+button.topbar-button-search-button::after { content: "Search"; color: var(--lux-subtext); font-size: 14px; }
 
 /* ---------- One panel style everywhere ---------- */
 ytm-slim-video-metadata-section-renderer,
@@ -88,41 +100,100 @@ yt-video-metadata-carousel-view-model,
 ytm-engagement-panel,
 ytm-menu-popup-renderer,
 .bottom-sheet-media-menu-item,
-.ytSearchboxComponentInputBox {
-  background: var(--lux-panel) !important;
-  border: 1px solid var(--lux-line) !important;
-}
-.yt-spec-button-shape-next { border: 1px solid var(--lux-line) !important; }
-[data-lux-filters] { display: none !important; }
+.ytSearchboxComponentInputBox { background: var(--lux-panel) !important; }
+[data-lux-filters], .rich-grid-renderer-header, .rich-grid-sticky-header { display: none !important; }
+ytm-rich-grid-renderer { padding-top: 0 !important; margin-top: 0 !important; }
 
-/* ---------- Home and search cards ---------- */
-ytm-browse .rich-grid-renderer-contents { padding: 8px 14px 0 !important; box-sizing: border-box; }
-ytm-search lazy-list { padding: 0 14px; box-sizing: border-box; }
+/* ---------- Spacing ---------- */
+ytm-browse .rich-grid-renderer-contents { padding: 12px 16px 0 !important; box-sizing: border-box; }
+:is(ytm-browse, ytm-search) ytm-item-section-renderer > lazy-list,
+ytm-vertical-list-renderer,
+ytm-item-section-renderer[section-identifier="related-items"] > lazy-list { padding: 0 16px !important; box-sizing: border-box; }
+:is(ytm-rich-item-renderer, yt-lockup-view-model, .ytLockupViewModelHost, ytm-video-with-context-renderer, ytm-compact-video-renderer) {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box;
+}
+.shelf-header, ytm-shelf-renderer .shelf-title-bar { padding-left: 16px !important; margin-bottom: 8px !important; }
+
+/* ---------- Video cards: framed panel, title over the thumbnail, soft glow ---------- */
 [data-lux-card] {
   display: block !important;
   position: relative !important;
+  isolation: isolate;
   overflow: hidden !important;
-  margin: 0 0 12px !important;
-  padding: 0 !important;
-  border: 1px solid var(--lux-line) !important;
+  height: auto !important;
+  margin: 0 0 20px !important;
+  padding: 8px !important;
+  background: var(--lux-panel) !important;
+  box-sizing: border-box;
 }
-[data-lux-frame] { display: block !important; position: relative !important; margin: 0 !important; padding: 0 !important; }
-[data-lux-thumb] { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; }
+[data-lux-card]::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  background: var(--lux-art) center / cover;
+  filter: blur(28px) saturate(1.6);
+  opacity: 0.3;
+  z-index: -1;
+  pointer-events: none;
+}
+[data-lux-frame] {
+  display: block !important;
+  position: relative !important;
+  overflow: hidden !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+[data-lux-thumb] {
+  display: block !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+[data-lux-thumb] :is(ytm-thumbnail-cover, ytm-compact-thumbnail, yt-thumbnail-view-model),
+:is(ytm-thumbnail-cover, ytm-compact-thumbnail, yt-thumbnail-view-model)[data-lux-thumb] {
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  height: auto !important;
+  max-width: none !important;
+  aspect-ratio: 16 / 9;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+[data-lux-thumb] :is(img.video-thumbnail-img, .video-thumbnail-bg) {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
 [data-lux-details] {
   position: absolute !important;
   left: 0; right: 0; bottom: 0;
   margin: 0 !important;
-  padding: 28px 8px 8px !important;
-  background: linear-gradient(to bottom, transparent, rgba(17, 17, 27, 0.92) 45%) !important;
+  padding: 36px 8px 8px !important;
+  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.9) 55%) !important;
   box-sizing: border-box;
 }
-[data-lux-details] h3, [data-lux-details] h4 { text-shadow: 0 1px 3px #000; }
-[data-lux-thumb] :is(ytm-thumbnail-overlay-time-status-renderer, badge-shape, yt-thumbnail-bottom-overlay-view-model) {
-  top: 6px !important;
-  bottom: auto !important;
+[data-lux-details] :is(h3, h4) { text-shadow: 0 1px 3px #000; }
+[data-lux-details] :is(.ytLockupMetadataViewModelMetadata, .YtmCompactMediaItemSubhead) { padding-right: 56px; }
+/* duration sits on the title rows, bottom right */
+[data-lux-card] :is(yt-thumbnail-bottom-overlay-view-model, .videoThumbnailGroupOverlayBottomLeftRightGroup, ytm-thumbnail-overlay-time-status-renderer) {
+  top: auto !important;
+  bottom: 8px !important;
+  z-index: 3 !important;
 }
 
 /* ---------- Player ---------- */
+html.lux-watch:not(.lux-mini) #player-container-id { box-shadow: 0 10px 48px rgba(243, 139, 168, 0.16); }
 .ytp-play-progress,
 .ytm-progress-bar-played,
 .progress-bar-played,
@@ -141,9 +212,9 @@ ytm-search lazy-list { padding: 0 14px; box-sizing: border-box; }
 ytm-thumbnail-overlay-time-status-renderer[data-style="LIVE"],
 .ytBadgeShapeThumbnailLive,
 .badge-shape-wiz--thumbnail-live,
-.ytp-live-badge::before { background-color: var(--lux-red) !important; color: #11111b !important; }
+.ytp-live-badge::before { background-color: var(--lux-red) !important; color: #000 !important; }
 .ytp-caption-segment {
-  background: rgba(17, 17, 27, 0.7) !important;
+  background: rgba(0, 0, 0, 0.7) !important;
   color: var(--lux-text) !important;
   padding: 1px 6px !important;
 }

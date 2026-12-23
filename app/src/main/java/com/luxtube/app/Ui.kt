@@ -6,28 +6,21 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.TextView
 
-/** The one panel style used by every native view: dark, lightly rounded, with a thin edge. */
+/** The one panel style used by every native view: dark, lightly rounded, no outlines. */
 object Ui {
-    const val RADIUS = 6
+    const val RADIUS = 8
+    private val face = Typeface.create("sans-serif", Typeface.NORMAL)
 
-    private var mono: Typeface? = null
-
-    fun mono(context: Context): Typeface = mono ?: Typeface.createFromAsset(
-        context.applicationContext.assets, "font/JetBrainsMono.ttf"
-    ).also { mono = it }
-
-    fun panel(context: Context, fill: Int = R.color.surface, edge: Int = R.color.line) =
-        GradientDrawable().apply {
-            cornerRadius = context.dp(RADIUS).toFloat()
-            setColor(context.getColor(fill))
-            setStroke(context.dp(1), context.getColor(edge))
-        }
+    fun panel(context: Context, fill: Int = R.color.surface) = GradientDrawable().apply {
+        cornerRadius = context.dp(RADIUS).toFloat()
+        setColor(context.getColor(fill))
+    }
 
     fun text(context: Context, value: CharSequence, size: Float = 14f, color: Int = R.color.text) =
         TextView(context).apply {
             text = value
             textSize = size
-            typeface = mono(context)
+            typeface = face
             setTextColor(context.getColor(color))
         }
 
@@ -35,7 +28,7 @@ object Ui {
         text(context, value, 14f, R.color.red).apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(48)
-            background = panel(context, edge = R.color.red)
+            background = panel(context, R.color.surface2)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick(this) }

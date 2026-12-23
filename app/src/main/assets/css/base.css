@@ -11,13 +11,6 @@
 .ytp-ce-element,
 /* the app's own bottom bar replaces YouTube's */
 ytm-pivot-bar-renderer,
-ytm-mobile-topbar-renderer [aria-label="Notifications"],
-ytm-notification-topbar-button-renderer,
-ytm-mobile-topbar-renderer [aria-label="Sign in"],
-a[href*="accounts.google.com"],
-ytm-subscribe-button-renderer,
-yt-subscribe-button-view-model,
-.ytm-subscribe-button,
 ytm-mealbar-promo-renderer,
 ytm-upsell-dialog-renderer,
 yt-mealbar-promo-renderer,
@@ -28,4 +21,34 @@ ytm-open-app-promo-renderer,
 .mobile-topbar-header-sign-in-button { display: none !important; }
 
 /* Room to scroll past the floating bar */
-ytm-app { padding-bottom: 88px !important; }
+ytm-app { padding-bottom: 96px !important; }
+
+/* Previews that start playing by themselves */
+ytm-video-preview,
+ytm-video-preview-portal,
+#video-preview-portal { display: none !important; }
+
+/* Mini player and picture-in-picture: nothing but the video */
+html.lux-mini ytm-app,
+html.lux-mini #player-control-container,
+html.lux-mini .ytp-chrome-top,
+html.lux-mini .ytp-chrome-bottom,
+html.lux-mini .ytp-caption-window-container { visibility: hidden !important; }
+html.lux-mini #player-container-id {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 2147483647 !important;
+}
+html.lux-mini #player-container-id :is(#player, .player-container, .html5-video-player, .html5-video-container) {
+  width: 100% !important;
+  height: 100% !important;
+}
+html.lux-mini #player-container-id video {
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}

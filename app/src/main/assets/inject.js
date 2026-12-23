@@ -141,11 +141,21 @@
     }
   };
 
+  // Videos that start by themselves in a feed. Resumed if that same player becomes the watch page.
+  var heldBack = null;
+  function stopPreview(v) {
+    if (location.pathname === '/watch') return false;
+    if (!v.muted && !v.closest('ytm-video-preview, ytm-video-preview-portal, #video-preview-portal, .inline-on-thumbnail')) return false;
+    if (!v.paused) { heldBack = v; v.pause(); }
+    return true;
+  }
+
   // Media events do not bubble, but a capturing listener on document sees every <video>.
   ['play', 'playing', 'pause', 'ended', 'seeked', 'ratechange', 'loadedmetadata', 'durationchange', 'timeupdate']
     .forEach(function (type) {
       document.addEventListener(type, function (e) {
         if (!e.target || e.target.tagName !== 'VIDEO') return;
+        if (stopPreview(e.target)) return;
         skipAds();
         if (type === 'loadedmetadata') api.reportSize();
         report(type !== 'timeupdate');
@@ -187,23 +197,60 @@
       'ytm-watch ytm-video-with-context-renderer, ytm-watch ytm-compact-video-renderer, ytm-watch yt-lockup-view-model');
     return item ? item.closest('ytm-item-section-renderer') : null;
   }
-  // YouTube sizes these from the full window width. Inline !important outranks its own rules.
+  /* Inline !important outranks YouTube's own rules. What the page had set is put back afterwards. */
+  function override(list, el, styles) {
+    var before = Object.keys(styles).map(function (p) {
+      var old = [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)];
+      el.style.setProperty(p, styles[p], 'important');
+      return old;
+    });
+    list.push({ el: el, before: before });
+  }
+  function restore(list) {
+    list.splice(0).forEach(function (entry) {
+      entry.before.forEach(function (old) {
+        if (old[1]) entry.el.style.setProperty(old[0], old[1], old[2]);
+        else entry.el.style.removeProperty(old[0]);
+      });
+    });
+  }
+
+  // YouTube sizes these from the full window width.
   var sized = [];
   function fitPlayer(height) {
-    sized.forEach(function (el) {
-      ['height', 'min-height', 'max-height', 'padding'].forEach(function (p) { el.style.removeProperty(p); });
-    });
-    sized = [];
+    restore(sized);
     if (!height) return;
     document.querySelectorAll('#player-container-id #player, #player-container-id #movie_player, ytm-watch .player-size, ytm-watch .player-placeholder')
       .forEach(function (el) {
-        el.style.setProperty('height', height + 'px', 'important');
-        el.style.setProperty('min-height', '0', 'important');
-        el.style.setProperty('max-height', height + 'px', 'important');
-        el.style.setProperty('padding', '0', 'important');
-        sized.push(el);
+        override(sized, el, { height: height + 'px', 'min-height': '0', 'max-height': height + 'px', padding: '0' });
       });
   }
+
+  /* Comments and descriptions open under the video instead of over it. */
+  var docked = [];
+  function dockPanels(top, width) {
+    restore(docked);
+    if (!width) return;
+    var height = window.innerHeight - top + 'px';
+    document.querySelectorAll('panel-container > *, bottom-sheet-container > *, ytm-engagement-panel, .engagement-panel-container')
+      .forEach(function (el) {
+        if (el.getBoundingClientRect().height < 80) return;
+        if (docked.some(function (d) { return d.el.contains(el); })) return;
+        override(docked, el, { position: 'fixed', top: top + 'px', left: '0', right: 'auto', bottom: 'auto',
+          width: width + 'px', height: height, 'max-height': height, transform: 'none', 'z-index': '5' });
+      });
+  }
+  // Panels open on a tap without always adding elements, so look again shortly after one.
+  document.addEventListener('click', function () { setTimeout(layout, 60); setTimeout(layout, 450); }, true);
+
+  var compact = false;
+  api.setCompact = function (on) {
+    compact = !!on;
+    document.documentElement.classList.toggle('lux-mini', compact);
+    layout();
+    window.dispatchEvent(new Event('resize'));
+  };
+
   var lastHeight = 0;
   function layout() {
     var root = document.documentElement;
@@ -211,6 +258,15 @@
     var related = watching ? findRelated() : null;
     if (related && related.getAttribute('data-lux') !== 'related') related.setAttribute('data-lux', 'related');
     var box = document.getElementById('player-container-id');
+    if (compact !== root.classList.contains('lux-mini')) root.classList.toggle('lux-mini', compact);
+    if (compact) {
+      if (root.classList.contains('lux-wide')) root.classList.remove('lux-wide');
+      dockPanels(0, 0);
+      fitPlayer(window.innerHeight);
+      lastHeight = -1;
+      return;
+    }
+    if (watching && heldBack) { var held = heldBack; heldBack = null; held.play(); }
     var roomy = !!CONFIG.wide && window.innerWidth >= WIDE_FROM;
     if (watching !== root.classList.contains('lux-watch')) root.classList.toggle('lux-watch', watching);
     if ((roomy && !watching) !== root.classList.contains('lux-grid')) root.classList.toggle('lux-grid', roomy && !watching);
@@ -229,6 +285,7 @@
       root.classList.toggle('lux-wide', on);
     }
     fitPlayer(height);
+    if (on) dockPanels(headerBottom + height, window.innerWidth - side); else dockPanels(0, 0);
     if (height !== lastHeight) {
       lastHeight = height;
       window.dispatchEvent(new Event('resize')); // lets the player re-measure itself
@@ -236,13 +293,13 @@
   }
 
   /* ---------- Cards: title over the thumbnail ---------- */
-  var CARDS = ['ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'yt-lockup-view-model']
-    .map(function (c) { return 'ytm-browse ' + c + ':not([data-lux-card]), ytm-search ' + c + ':not([data-lux-card])'; })
-    .join(', ');
+  var CARDS = ['ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'yt-lockup-view-model',
+    'ytm-channel-featured-video-renderer'];
+  var UNDECORATED = CARDS.map(function (c) { return c + ':not([data-lux-card])'; }).join(', ');
   // Finds the thumbnail and text blocks by what they contain, so class renames do not matter.
   function decorateCards() {
     if (!CONFIG.theme) return;
-    document.querySelectorAll(CARDS).forEach(function (card) {
+    document.querySelectorAll(UNDECORATED).forEach(function (card) {
       var title = card.querySelector('h3, h4');
       var image = card.querySelector('img');
       if (!title || !image || title.contains(image)) return;
@@ -251,10 +308,17 @@
       var details = title;
       while (details.parentElement !== card && !details.parentElement.contains(image)) details = details.parentElement;
       if (details.parentElement !== thumb.parentElement) return;
-      thumb.parentElement.setAttribute('data-lux-frame', '');
+      if (thumb.parentElement !== card) thumb.parentElement.setAttribute('data-lux-frame', '');
       thumb.setAttribute('data-lux-thumb', '');
       details.setAttribute('data-lux-details', '');
       card.setAttribute('data-lux-card', '');
+    });
+    // The glow behind a card is its own thumbnail, which may arrive late.
+    document.querySelectorAll('[data-lux-card]:not([data-lux-art])').forEach(function (card) {
+      var image = card.querySelector('[data-lux-thumb] img, img[data-lux-thumb]');
+      if (!image || !/^https:|^data:image/.test(image.src)) return;
+      card.style.setProperty('--lux-art', 'url("' + image.src.replace(/"/g, '%22') + '")');
+      card.setAttribute('data-lux-art', '');
     });
   }
 

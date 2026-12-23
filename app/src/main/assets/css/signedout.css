@@ -1,0 +1,8 @@
+/* Hidden until you sign in. */
+ytm-mobile-topbar-renderer [aria-label="Notifications"],
+ytm-notification-topbar-button-renderer,
+ytm-subscribe-button-renderer,
+yt-subscribe-button-view-model,
+.ytm-subscribe-button,
+ytm-mobile-topbar-renderer [aria-label="Sign in"],
+a[href*="accounts.google.com"] { display: none !important; }

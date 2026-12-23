@@ -38,19 +38,19 @@ class HistoryView(
     private val adapter = Cards()
     private val grid = GridView(context).apply {
         adapter = this@HistoryView.adapter
-        horizontalSpacing = context.dp(12)
-        verticalSpacing = context.dp(12)
-        setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(96))
+        horizontalSpacing = context.dp(16)
+        verticalSpacing = context.dp(20)
+        setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(104))
         clipToPadding = false
         selector = GradientDrawable()
         setOnItemClickListener { _, _, position, _ -> onPick(items[position]) }
     }
 
     init {
-        setBackgroundColor(context.getColor(R.color.scrim))
+        setBackgroundColor(context.getColor(R.color.oled))
         isClickable = true
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(Ui.text(context, "HISTORY", 22f, R.color.red).apply {
+        column.addView(Ui.text(context, "History", 24f, R.color.text).apply {
             setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(8))
         })
         column.addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -100,39 +100,42 @@ class HistoryView(
         }
     }
 
-    /** A 16:9 box. */
+    /** A framed panel around a 16:9 thumbnail with the title over it. */
     private class Card(context: Context) : FrameLayout(context) {
         val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        val title: TextView = Ui.text(context, "", 14f).apply {
+        val title: TextView = Ui.text(context, "", 15f).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        val detail: TextView = Ui.text(context, "", 11f, R.color.text_dim).apply {
+        val detail: TextView = Ui.text(context, "", 12f, R.color.text_dim).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
 
         init {
             background = Ui.panel(context)
-            clipToOutline = true
-            addView(image, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+            val frame = object : FrameLayout(context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val width = MeasureSpec.getSize(widthMeasureSpec)
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY))
+                }
+            }
+            frame.background = Ui.panel(context, R.color.surface2)
+            frame.clipToOutline = true
+            frame.addView(image, LayoutParams(MATCH_PARENT, MATCH_PARENT))
             val labels = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(context.dp(10), context.dp(28), context.dp(10), context.dp(8))
-                val shade = context.getColor(R.color.crust) and 0x00FFFFFF
+                setPadding(context.dp(10), context.dp(32), context.dp(10), context.dp(8))
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(shade, shade or (0xE6 shl 24), shade or (0xF0 shl 24)),
+                    intArrayOf(0x00000000, 0xE0000000.toInt(), 0xF0000000.toInt()),
                 )
                 addView(title)
                 addView(detail)
             }
-            addView(labels, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val width = MeasureSpec.getSize(widthMeasureSpec)
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY))
+            frame.addView(labels, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+            addView(frame, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
     }
 

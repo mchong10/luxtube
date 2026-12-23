@@ -1,63 +1,71 @@
 package com.luxtube.app
 
 import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.webkit.ServiceWorkerClient
-import android.webkit.ServiceWorkerController
+import android.util.Rational
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebStorage
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.ScriptHandler
+import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebStorageCompat
-import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import java.io.ByteArrayInputStream
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONTokener
-import kotlin.math.roundToInt
 
-class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Listener, SettingsMenu.Actions {
+class MainActivity :
+    ComponentActivity(),
+    PlayerControls,
+    SwipeGestureLayout.Listener,
+    SettingsMenu.Actions,
+    WebPane.Host {
 
     private lateinit var root: FrameLayout
-    private lateinit var web: BackgroundWebView
+    private lateinit var content: FrameLayout
     private lateinit var fullscreenLayer: SwipeGestureLayout
     private lateinit var hud: HudView
     private lateinit var offline: OfflineView
     private lateinit var splash: View
+    private lateinit var scrim: View
     private lateinit var nav: NavPill
+    private lateinit var navHandle: View
+    private lateinit var miniBar: MiniBar
+    private lateinit var miniTouch: View
     private lateinit var filterSheet: FilterSheet
     private lateinit var historyView: HistoryView
     private lateinit var watchHistory: WatchHistory
@@ -67,16 +75,28 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     private lateinit var audio: AudioManager
     private lateinit var windowInfo: WindowInfoTrackerCallbackAdapter
 
+    /** The page filling the screen. */
+    private lateinit var active: WebPane
+
+    /** The page still playing in the mini player, if any. */
+    private var mini: WebPane? = null
+    private var spare: WebPane? = null
+    private val player get() = mini ?: active
+    private val panes get() = listOfNotNull(active, mini, spare)
+
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var script = ""
-    private var scriptHandler: ScriptHandler? = null
+    private var signedIn = false
     private var settingsOnOpen = emptySet<Feature>()
-    private var forgetHistory = false
-    private var tab = NavPill.Tab.HOME
+    private var page = NavPill.Tab.HOME
+    private var overlay: NavPill.Tab? = null
     private var keyboardOpen = false
+    private var navPutAway = false
+    private var navScrolledAway = false
+    private var inPip = false
     private var serviceRunning = false
-    private var mainFrameFailed = false
+    private var videoRatio = Rational(16, 9)
 
     private var swipeStartBrightness = 0f
     private var swipeStartVolume = 0
@@ -87,9 +107,10 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         override fun handleOnBackPressed() {
             when {
                 filterSheet.visibility == View.VISIBLE -> filterSheet.close()
-                tab != NavPill.Tab.HOME -> showTab(NavPill.Tab.HOME)
+                overlay != null -> showTab(page, navigate = false)
                 fullscreenView != null -> exitFullscreen()
-                web.canGoBack() -> web.goBack()
+                canMinimise() -> minimise()
+                active.view.canGoBack() -> active.view.goBack()
                 // Keep playing behind the launcher instead of destroying the player.
                 else -> moveTaskToBack(true)
             }
@@ -107,60 +128,95 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         scripts = PageScripts(this)
         settings = AppSettings(this)
         watchHistory = WatchHistory(this)
+        // YouTube's service worker makes requests that bypass the WebViewClient.
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest) = intercept(request)
+        })
+        active = WebPane(this, this)
         buildViews()
-        configureWebView()
+        signedIn = isSignedIn()
+        nav.setSignedIn(signedIn)
         applySettings()
         onBackPressedDispatcher.addCallback(this, backCallback)
+        addOnPictureInPictureModeChangedListener(::onPipChanged)
         windowInfo = WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this))
         PlaybackHub.controls = this
 
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            web.loadUrl(linkFrom(intent) ?: HOME)
+        if (savedInstanceState == null || active.view.restoreState(savedInstanceState) == null) {
+            active.load(linkFrom(intent) ?: HOME)
         }
     }
 
+    // --- Views ---
+
     private fun buildViews() {
         root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.oled)) }
-        web = BackgroundWebView(this)
+        content = FrameLayout(this)
+        content.addView(active.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
         offline = OfflineView(this) {
-            mainFrameFailed = false
             offline.visibility = View.GONE
-            web.reload()
+            active.view.reload()
         }
+        add(offline, 1, MATCH_PARENT, MATCH_PARENT)
+
+        scrim = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xF0000000.toInt()))
+        }
+        add(scrim, 2, MATCH_PARENT, dp(96), Gravity.BOTTOM)
+
+        historyView = HistoryView(this, watchHistory) { item ->
+            showTab(NavPill.Tab.HOME, navigate = false)
+            active.load("${HOME}watch?v=${item.id}")
+        }
+        add(historyView, 4, MATCH_PARENT, MATCH_PARENT)
+        menu = SettingsMenu(this, settings, this)
+        add(menu, 4, MATCH_PARENT, MATCH_PARENT)
+
+        miniBar = MiniBar(this, ::expand, { if (PlaybackHub.track.playing) pause() else play() }, ::closeMini)
+        add(miniBar, 8, MATCH_PARENT, dp(MiniBar.HEIGHT), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(MINI_BOTTOM)) }
+        // The shrunken page sits at elevation 9; this catches taps meant for it.
+        miniTouch = View(this).apply { setOnClickListener { expand() } }
+        add(miniTouch, 10, dp(MiniBar.VIDEO_WIDTH), dp(MiniBar.HEIGHT), Gravity.BOTTOM or Gravity.START)
+            .apply { setMargins(dp(8), 0, 0, dp(MINI_BOTTOM)) }
+
+        nav = NavPill(this, ::onTab, ::openFilters) {
+            navPutAway = true
+            arrange()
+        }
+        add(nav, 11, WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).bottomMargin = dp(12)
+        navHandle = FrameLayout(this).apply {
+            contentDescription = "Show navigation"
+            addView(
+                View(context).apply { background = Ui.panel(context, R.color.text_dim) },
+                FrameLayout.LayoutParams(dp(48), dp(5), Gravity.CENTER),
+            )
+            setOnClickListener {
+                navPutAway = false
+                navScrolledAway = false
+                arrange()
+            }
+        }
+        add(navHandle, 11, dp(96), dp(28), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+
+        filterSheet = FilterSheet(this)
+        add(filterSheet, 12, MATCH_PARENT, MATCH_PARENT)
+
+        splash = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            scaleType = ImageView.ScaleType.CENTER
+            setBackgroundColor(getColor(R.color.oled))
+        }
+        add(splash, 14, MATCH_PARENT, MATCH_PARENT)
+        splash.postDelayed(::hideSplash, SPLASH_LIMIT_MS)
+        follow(active)
+
         fullscreenLayer = SwipeGestureLayout(this).apply {
             setBackgroundColor(getColor(R.color.oled))
             listener = this@MainActivity
             visibility = View.GONE
         }
         hud = HudView(this)
-
-        val content = FrameLayout(this)
-        content.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        content.addView(offline, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        splash = Ui.text(this, "LUXTUBE", 24f, R.color.red).apply {
-            gravity = Gravity.CENTER
-            setBackgroundColor(getColor(R.color.oled))
-        }
-        content.addView(splash, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        splash.postDelayed(::hideSplash, SPLASH_LIMIT_MS)
-        historyView = HistoryView(this, watchHistory) { item ->
-            showTab(NavPill.Tab.HOME)
-            web.loadUrl("${HOME}watch?v=${item.id}")
-        }
-        content.addView(historyView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        menu = SettingsMenu(this, settings, this)
-        content.addView(menu, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        filterSheet = FilterSheet(this)
-        content.addView(filterSheet, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        nav = NavPill(this, ::onTab, ::openFilters)
-        content.addView(nav, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(12)
-        })
-        // Get out of the way while scrolling down, come back on the way up.
-        web.setOnScrollChangeListener { _, _, y, _, oldY ->
-            if (y - oldY > dp(4)) moveNav(false) else if (oldY - y > dp(4) || y == 0) moveNav(true)
-        }
-
         root.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(fullscreenLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(hud, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply {
@@ -173,56 +229,167 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (inPip) view.setPadding(0, 0, 0, 0) else view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
-            nav.visibility = if (keyboardOpen) View.GONE else View.VISIBLE
+            arrange()
             WindowInsetsCompat.CONSUMED
         }
+        // The mini player is scaled from the full width, so follow folding and rotation.
+        content.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) content.post(::arrange)
+        }
+        arrange()
+    }
+
+    private fun add(view: View, level: Int, width: Int, height: Int, gravity: Int = Gravity.NO_GRAVITY): FrameLayout.LayoutParams {
+        val params = FrameLayout.LayoutParams(width, height, gravity)
+        view.elevation = dp(level).toFloat()
+        view.outlineProvider = null // order only, no shadows
+        content.addView(view, params)
+        return params
+    }
+
+    /** Puts every layer where the current state says it belongs. */
+    private fun arrange() {
+        val small = mini
+        active.view.visibility = if (inPip && small != null) View.INVISIBLE else View.VISIBLE
+        spare?.view?.visibility = View.GONE
+        place(active.view, shrunk = false)
+        small?.let {
+            it.view.visibility = View.VISIBLE
+            place(it.view, shrunk = !inPip)
+        }
+
+        val chrome = !inPip && !keyboardOpen
+        val showNav = chrome && !navPutAway
+        nav.visibility = if (showNav) View.VISIBLE else View.GONE
+        scrim.visibility = if (showNav && !navScrolledAway) View.VISIBLE else View.GONE
+        navHandle.visibility = if (chrome && navPutAway) View.VISIBLE else View.GONE
+        nav.translationY = if (navScrolledAway && overlay == null) dp(96).toFloat() else 0f
+
+        val barShown = small != null && chrome
+        miniBar.visibility = if (barShown) View.VISIBLE else View.GONE
+        miniTouch.visibility = miniBar.visibility
+        val drop = miniDrop()
+        miniBar.translationY = drop
+        miniTouch.translationY = drop
+        if (inPip) {
+            offline.visibility = View.GONE
+            filterSheet.close()
+            historyView.visibility = View.GONE
+            menu.visibility = View.GONE
+        }
+    }
+
+    /** How far the mini player moves down when the bar below it is gone. */
+    private fun miniDrop() = if (navPutAway) dp(MINI_BOTTOM - 28).toFloat()
+    else if (navScrolledAway && overlay == null) dp(MINI_BOTTOM - 8).toFloat()
+    else 0f
+
+    private fun place(view: View, shrunk: Boolean) {
+        val width = content.width - content.paddingLeft - content.paddingRight
+        val params = view.layoutParams as FrameLayout.LayoutParams
+        val height = if (shrunk && width > 0) width * 9 / 16 else MATCH_PARENT
+        val gravity = if (shrunk) Gravity.BOTTOM or Gravity.START else Gravity.NO_GRAVITY
+        if (params.height != height || params.gravity != gravity) {
+            params.height = height
+            params.gravity = gravity
+            params.bottomMargin = if (shrunk) dp(MINI_BOTTOM) else 0
+            view.layoutParams = params
+        }
+        // Scaling rather than resizing keeps the page at full width, so the player never re-flows.
+        val scale = if (shrunk && width > 0) dp(MiniBar.VIDEO_WIDTH).toFloat() / width else 1f
+        view.pivotX = 0f
+        view.pivotY = if (shrunk) width * 9f / 16f else 0f
+        view.scaleX = scale
+        view.scaleY = scale
+        view.translationX = if (shrunk) dp(8).toFloat() else 0f
+        view.translationY = if (shrunk) miniDrop() else 0f
+        view.elevation = if (shrunk) dp(9).toFloat() else 0f
+        view.outlineProvider = null
     }
 
     private fun hideSplash() {
         splash.visibility = View.GONE
     }
 
-    private fun moveNav(show: Boolean) {
-        val to = if (show || tab != NavPill.Tab.HOME) 0f else dp(96).toFloat()
-        if (nav.tag == to) return
-        nav.tag = to
-        nav.animate().translationY(to).setDuration(160).start()
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
-        web.setBackgroundColor(getColor(R.color.oled))
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = false
-            allowContentAccess = false
-            setSupportMultipleWindows(false)
-            // Plain mobile Chrome UA, derived from the installed engine so it never goes stale.
-            userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
-                .replace("; wv", "")
-                .replace(Regex("""Version/\d+\.\d+ """), "")
+    /** The bar steps aside while scrolling down and returns on the way up. */
+    private fun follow(pane: WebPane) {
+        pane.view.setOnScrollChangeListener { _, _, y, _, oldY ->
+            if (pane !== active) return@setOnScrollChangeListener
+            val away = if (y - oldY > dp(4)) true else if (oldY - y > dp(4) || y == 0) false else navScrolledAway
+            if (away != navScrolledAway) {
+                navScrolledAway = away
+                arrange()
+            }
         }
-        CookieManager.getInstance().setAcceptCookie(true)
-        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-        web.addJavascriptInterface(WebAppBridge(::onTrack, ::onVideoSize) { nav.showFilters(it) }, "AndroidBridge")
-
-        // YouTube's service worker makes requests that bypass the WebViewClient.
-        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
-            override fun shouldInterceptRequest(request: WebResourceRequest) = intercept(request)
-        })
-        web.webViewClient = Client()
-        web.webChromeClient = Chrome()
     }
 
-    /** Serves the bundled font and drops ad requests. Called off the main thread. */
-    private fun intercept(request: WebResourceRequest): WebResourceResponse? {
+    // --- Mini player ---
+
+    private fun canMinimise(): Boolean =
+        settings[Feature.MINI] && mini == null && active.path == "/watch" && PlaybackHub.track.videoId.isNotEmpty()
+
+    private fun minimise() {
+        val playing = active
+        val browser = spare ?: WebPane(this, this).also {
+            it.view.keepAlive = settings[Feature.BACKGROUND]
+            it.setScript(script)
+            content.addView(it.view, 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            follow(it)
+        }
+        spare = null
+        mini = playing
+        active = browser
+        val there = browser.view.url
+        if (there == null || there == BLANK || browser.path == "/watch") browser.startAt(previousPage(playing))
+        playing.call("setCompact(true)")
+        miniBar.show(PlaybackHub.track)
+        page = NavPill.Tab.HOME
+        nav.select(page)
+        nav.showFilters(false)
+        navScrolledAway = false
+        arrange()
+        updatePip()
+    }
+
+    private fun expand() {
+        // Leaving Settings can itself close the mini player, so switch tabs first.
+        showTab(NavPill.Tab.HOME, navigate = false)
+        val playing = mini ?: return
+        spare = active
+        active = playing
+        mini = null
+        playing.call("setCompact(false)")
+        nav.showFilters(false)
+        arrange()
+    }
+
+    private fun closeMini() {
+        val playing = mini ?: return
+        mini = null
+        spare = playing
+        playing.call("setCompact(false)")
+        playing.load(BLANK)
+        stopPlaybackService()
+        PlaybackHub.publish(Track())
+        arrange()
+        updatePip()
+    }
+
+    private fun previousPage(pane: WebPane): String {
+        val stack = pane.view.copyBackForwardList()
+        for (i in stack.currentIndex - 1 downTo 0) {
+            val url = stack.getItemAtIndex(i).url
+            if (url != BLANK && Uri.parse(url).path != "/watch") return url
+        }
+        return HOME
+    }
+
+    // --- Web pages ---
+
+    override fun intercept(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
-        if (url.path == FONT_PATH && UrlRules.staysInApp(url.scheme, url.host)) return fontResponse()
         if (!settings[Feature.AD_BLOCK] || !UrlRules.isAd(url.host, url.path)) return null
         return WebResourceResponse(
             "text/plain",
@@ -234,73 +401,73 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         )
     }
 
-    private inner class Client : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = intercept(request)
-
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url
-            if (UrlRules.staysInApp(url.scheme, url.host)) return false
-            // Sign-in is intentionally unsupported; other links go to the browser.
-            if (url.host == "accounts.google.com") return true
-            if (request.isForMainFrame && request.hasGesture() && url.scheme in listOf("http", "https")) {
-                openExternally(url)
-            }
-            return true
-        }
-
-        override fun onPageCommitVisible(view: WebView, url: String) = hideSplash()
-
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            mainFrameFailed = false
-            nav.showFilters(false)
-            moveNav(true)
-            inject()
-        }
-
-        override fun onPageFinished(view: WebView, url: String) {
-            inject()
-            if (forgetHistory) {
-                forgetHistory = false
-                view.clearHistory()
-            }
-            if (!mainFrameFailed) offline.visibility = View.GONE
-        }
-
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) {
-                mainFrameFailed = true
-                hideSplash()
-                offline.visibility = View.VISIBLE
-            }
-        }
-
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            // The system reclaimed the web engine. Start again rather than crash.
-            stopPlaybackService()
-            recreate()
-            return true
+    override fun onExternalLink(url: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            // No browser installed; nothing useful to do.
         }
     }
 
-    private inner class Chrome : WebChromeClient() {
-        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-            if (fullscreenView != null) {
-                callback.onCustomViewHidden()
-                return
-            }
-            fullscreenView = view
-            fullscreenCallback = callback
-            fullscreenLayer.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            fullscreenLayer.visibility = View.VISIBLE
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            }
-            web.evaluateJavascript("window.__luxtube && window.__luxtube.reportSize()", null)
-        }
+    override fun onCommit(pane: WebPane) = hideSplash()
 
-        override fun onHideCustomView() = leaveFullscreen()
+    override fun onStarted(pane: WebPane) {
+        if (pane !== active) return
+        offline.visibility = View.GONE
+        nav.showFilters(false)
+        navScrolledAway = false
+        arrange()
+    }
+
+    override fun onFinished(pane: WebPane, url: String) {
+        if (mini === pane) pane.call("setCompact(true)")
+        val now = isSignedIn()
+        if (now != signedIn && Uri.parse(url).host?.endsWith("youtube.com") == true) {
+            signedIn = now
+            nav.setSignedIn(now)
+            applySettings()
+            pane.view.reload()
+        }
+    }
+
+    override fun onFailed(pane: WebPane) {
+        if (pane !== active) return
+        hideSplash()
+        offline.visibility = View.VISIBLE
+    }
+
+    override fun onUrl(pane: WebPane, url: String) {
+        // Opening another video replaces the one in the mini player.
+        if (pane === active && mini != null && Uri.parse(url).path == "/watch") closeMini()
+    }
+
+    override fun onRendererGone() {
+        // The system reclaimed the web engine. Start again rather than crash.
+        stopPlaybackService()
+        recreate()
+    }
+
+    override fun onEnterFullscreen(pane: WebPane, view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (fullscreenView != null || pane !== active) {
+            callback.onCustomViewHidden()
+            return
+        }
+        fullscreenView = view
+        fullscreenCallback = callback
+        fullscreenLayer.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        fullscreenLayer.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        pane.call("reportSize()")
+    }
+
+    override fun onLeaveFullscreen() = leaveFullscreen()
+
+    override fun onFilters(pane: WebPane, available: Boolean) {
+        if (pane === active) nav.showFilters(available)
     }
 
     private fun exitFullscreen() {
@@ -323,7 +490,11 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     }
 
     /** On the cover screen, turn to match a landscape video. The inner screen is left alone. */
-    private fun onVideoSize(width: Int, height: Int) {
+    override fun onVideoSize(pane: WebPane, width: Int, height: Int) {
+        if (pane !== player || width <= 0 || height <= 0) return
+        // Android accepts picture-in-picture shapes between 1:2.39 and 2.39:1.
+        videoRatio = if (width.toFloat() / height in 0.42f..2.39f) Rational(width, height) else Rational(16, 9)
+        updatePip()
         if (fullscreenView == null) return
         val compact = resources.configuration.smallestScreenWidthDp < 600
         requestedOrientation = if (compact && width > height) {
@@ -370,9 +541,11 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
 
     // --- Playback ---
 
-    private fun onTrack(track: Track) {
-        if (isDestroyed) return
+    override fun onTrack(pane: WebPane, track: Track) {
+        if (isDestroyed || pane !== player) return
         PlaybackHub.publish(track)
+        miniBar.show(track)
+        updatePip()
         if (track.playing && settings[Feature.HISTORY]) watchHistory.record(track.videoId, track.title, track.channel)
         if (track.playing && !serviceRunning && settings[Feature.BACKGROUND]) {
             // Android only allows this while we are visible; if refused, try on the next update.
@@ -389,14 +562,44 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         serviceRunning = false
     }
 
-    private fun player(call: String) =
-        web.evaluateJavascript("window.__luxtube && window.__luxtube.$call", null)
+    override fun play() = player.call("play()")
+    override fun pause() = player.call("pause()")
+    override fun seekTo(positionMs: Long) = player.call("seek(${positionMs / 1000.0})")
+    override fun next() = player.call("next()")
+    override fun previous() = player.call("previous()")
 
-    override fun play() = player("play()")
-    override fun pause() = player("pause()")
-    override fun seekTo(positionMs: Long) = player("seek(${positionMs / 1000.0})")
-    override fun next() = player("next()")
-    override fun previous() = player("previous()")
+    // --- Picture-in-picture ---
+
+    private fun wantsPip() =
+        settings[Feature.PIP] && PlaybackHub.track.playing && PlaybackHub.track.videoId.isNotEmpty()
+
+    private fun pipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(videoRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(wantsPip())
+        return builder.build()
+    }
+
+    private fun updatePip() {
+        // Some devices have picture-in-picture switched off and throw.
+        runCatching { setPictureInPictureParams(pipParams()) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && wantsPip()) runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    private fun onPipChanged(info: PictureInPictureModeChangedInfo) {
+        inPip = info.isInPictureInPictureMode
+        if (fullscreenView == null) player.call("setCompact(${inPip || mini != null})")
+        ViewCompat.requestApplyInsets(content)
+        arrange()
+        if (!inPip) {
+            // The window was dismissed rather than opened up again.
+            if (lifecycle.currentState == Lifecycle.State.CREATED) pause()
+            else showTab(page, navigate = false)
+        }
+    }
 
     // --- Foldables and lifecycle ---
 
@@ -415,7 +618,7 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     }
 
     private fun notifyResize() {
-        web.post { web.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null) }
+        panes.forEach { it.view.post { it.view.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null) } }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -445,95 +648,115 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         super.onNewIntent(intent)
         setIntent(intent)
         linkFrom(intent)?.let {
-            showTab(NavPill.Tab.HOME)
+            showTab(NavPill.Tab.HOME, navigate = false)
             exitFullscreen()
-            web.loadUrl(it)
+            active.load(it)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        player.view.saveState(outState)
     }
 
     override fun onDestroy() {
         stopPlaybackService()
         PlaybackHub.clear()
         historyView.release()
-        (web.parent as? FrameLayout)?.removeView(web)
-        web.destroy()
+        panes.forEach {
+            content.removeView(it.view)
+            it.view.destroy()
+        }
         super.onDestroy()
-    }
-
-    /** Fallback for WebView versions without document-start scripts. */
-    private fun inject() {
-        if (scriptHandler != null) return
-        web.evaluateJavascript(script, null)
     }
 
     // --- Settings ---
 
     /** Pushes the current switches into the native views and the next page load. */
     private fun applySettings() {
-        web.keepAlive = settings[Feature.BACKGROUND]
+        val background = settings[Feature.BACKGROUND]
         fullscreenLayer.swipesEnabled = settings[Feature.GESTURES]
-        if (!settings[Feature.BACKGROUND]) stopPlaybackService()
-        script = scripts.build(settings.snapshot())
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            scriptHandler?.remove()
-            scriptHandler = WebViewCompat.addDocumentStartJavaScript(web, script, setOf("https://*.youtube.com"))
+        if (!background) stopPlaybackService()
+        script = scripts.build(settings.snapshot(), signedIn)
+        panes.forEach {
+            it.view.keepAlive = background
+            it.setScript(script)
         }
+        updatePip()
     }
 
     // --- Tabs ---
 
     private fun onTab(next: NavPill.Tab) {
         filterSheet.close()
-        if (next == NavPill.Tab.HOME && tab == NavPill.Tab.HOME) goHome()
-        else showTab(next)
-    }
-
-    private fun goHome() {
-        web.evaluateJavascript("!!(window.__luxtube && window.__luxtube.home())") {
-            if (it != "true") web.loadUrl(HOME)
+        when {
+            next == NavPill.Tab.HOME && overlay == null -> goHome()
+            next == NavPill.Tab.HOME && page == NavPill.Tab.HOME -> showTab(next, navigate = false)
+            else -> showTab(next)
         }
     }
 
-    private fun showTab(next: NavPill.Tab) {
-        val leavingSettings = tab == NavPill.Tab.SETTINGS && next != NavPill.Tab.SETTINGS
-        val enteringSettings = tab != NavPill.Tab.SETTINGS && next == NavPill.Tab.SETTINGS
-        tab = next
-        nav.select(next)
-        moveNav(true)
-        if (next == NavPill.Tab.HISTORY) historyView.open() else historyView.visibility = View.GONE
-        if (enteringSettings) settingsOnOpen = settings.snapshot()
-        if (next == NavPill.Tab.SETTINGS) menu.open() else menu.visibility = View.GONE
-        if (leavingSettings) applyChangedSettings()
+    private fun goHome() {
+        showTab(NavPill.Tab.HOME, navigate = false)
+        active.view.evaluateJavascript("!!(window.__luxtube && window.__luxtube.home())") {
+            if (it != "true") active.load(HOME)
+        }
+    }
+
+    /** History and Settings lie over the page; the other tabs are pages of their own. */
+    private fun showTab(next: NavPill.Tab, navigate: Boolean = true) {
+        val before = overlay
+        overlay = next.takeIf { it == NavPill.Tab.HISTORY || it == NavPill.Tab.SETTINGS }
+        if (overlay == null) {
+            page = next
+            if (navigate) {
+                active.load(
+                    when (next) {
+                        NavPill.Tab.SUBSCRIPTIONS -> "${HOME}feed/subscriptions"
+                        NavPill.Tab.LIBRARY -> "${HOME}feed/library"
+                        else -> HOME
+                    }
+                )
+            }
+        }
+        nav.select(overlay ?: page)
+        navScrolledAway = false
+        if (overlay == NavPill.Tab.HISTORY) historyView.open() else historyView.visibility = View.GONE
+        if (overlay == NavPill.Tab.SETTINGS && before != NavPill.Tab.SETTINGS) settingsOnOpen = settings.snapshot()
+        if (overlay == NavPill.Tab.SETTINGS) menu.open() else menu.visibility = View.GONE
+        arrange()
+        if (before == NavPill.Tab.SETTINGS && overlay != NavPill.Tab.SETTINGS) applyChangedSettings()
     }
 
     private fun applyChangedSettings() {
         val changed = (settingsOnOpen - settings.snapshot()) + (settings.snapshot() - settingsOnOpen)
         if (changed.isEmpty()) return
         applySettings()
-        // Gestures and history are native; everything else needs the page loaded afresh.
-        if ((changed - setOf(Feature.GESTURES, Feature.HISTORY)).isNotEmpty()) reloadInPlace()
+        if (!settings[Feature.MINI]) closeMini()
+        // The rest are native; only these need the page loaded afresh.
+        val native = setOf(Feature.GESTURES, Feature.HISTORY, Feature.MINI, Feature.PIP)
+        if ((changed - native).isNotEmpty()) {
+            closeMini()
+            reloadInPlace()
+        }
     }
 
     private fun openFilters() {
-        if (tab != NavPill.Tab.HOME) showTab(NavPill.Tab.HOME)
-        web.evaluateJavascript("window.__luxtube ? window.__luxtube.filters() : []") { result ->
+        showTab(page, navigate = false)
+        active.view.evaluateJavascript("window.__luxtube ? window.__luxtube.filters() : []") { result ->
             val array = JSONTokener(result).nextValue() as? JSONArray ?: return@evaluateJavascript
             val filters = List(array.length()) {
                 val o = array.getJSONObject(it)
                 o.getString("label") to o.getBoolean("selected")
             }
-            if (filters.isNotEmpty()) filterSheet.open(filters) { player("pickFilter($it)") }
+            if (filters.isNotEmpty()) filterSheet.open(filters) { active.call("pickFilter($it)") }
         }
     }
 
     /** Reloads, returning to the same point in the video. */
     private fun reloadInPlace() {
         exitFullscreen()
+        val web = active.view
         web.evaluateJavascript("window.__luxtube ? window.__luxtube.position() : 0") { result ->
             val seconds = result?.toIntOrNull() ?: 0
             val url = web.url?.let(Uri::parse)
@@ -550,11 +773,13 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
 
     override fun onClear(what: SettingsMenu.Clear) {
         val cookies = CookieManager.getInstance()
+        closeMini()
+        val web = active.view
         fun startOver() {
             if (isDestroyed) return
             cookies.flush()
-            forgetHistory = true
-            web.loadUrl(HOME)
+            showTab(NavPill.Tab.HOME, navigate = false)
+            active.startAt(HOME)
         }
         stopPlaybackService()
         if (what == SettingsMenu.Clear.HISTORY || what == SettingsMenu.Clear.EVERYTHING) watchHistory.clear()
@@ -585,7 +810,7 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     }
 
     override fun onShareLayoutReport() {
-        web.evaluateJavascript("window.__luxtube ? window.__luxtube.layoutReport() : ''") { result ->
+        active.view.evaluateJavascript("window.__luxtube ? window.__luxtube.layoutReport() : ''") { result ->
             val report = JSONTokener(result).nextValue() as? String
             if (report.isNullOrEmpty()) return@evaluateJavascript
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
@@ -593,14 +818,25 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         }
     }
 
-    private fun fontResponse() = WebResourceResponse(
-        "font/ttf",
-        null,
-        200,
-        "OK",
-        mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "max-age=31536000"),
-        assets.open("font/JetBrainsMono.ttf"),
-    )
+    // --- Account ---
+
+    override fun isSignedIn(): Boolean =
+        CookieManager.getInstance().getCookie(HOME)?.split(';')?.any { it.trim().startsWith("SAPISID=") } == true
+
+    override fun onSignIn() {
+        closeMini()
+        showTab(NavPill.Tab.HOME, navigate = false)
+        active.signIn(SIGN_IN)
+    }
+
+    override fun onSignOut() {
+        closeMini()
+        CookieManager.getInstance().removeAllCookies {
+            CookieManager.getInstance().flush()
+            showTab(NavPill.Tab.HOME, navigate = false)
+            active.startAt(HOME)
+        }
+    }
 
     private fun linkFrom(intent: Intent?): String? {
         intent ?: return null
@@ -613,17 +849,14 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         }
     }
 
-    private fun openExternally(url: Uri) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (_: ActivityNotFoundException) {
-            // No browser installed; nothing useful to do.
-        }
-    }
-
     private companion object {
         const val HOME = "https://m.youtube.com/"
+        const val BLANK = "about:blank"
+        const val SIGN_IN =
+            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"
         const val SPLASH_LIMIT_MS = 6000L
-        const val FONT_PATH = "/__luxtube__/font.ttf"
+
+        /** Height in dp kept below the mini player for the navigation bar. */
+        const val MINI_BOTTOM = 72
     }
 }

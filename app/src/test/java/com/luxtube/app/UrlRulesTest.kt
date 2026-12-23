@@ -27,7 +27,8 @@ class UrlRulesTest {
         assertTrue(UrlRules.staysInApp("https", "youtu.be"))
         assertFalse(UrlRules.staysInApp("http", "m.youtube.com"))
         assertFalse(UrlRules.staysInApp("https", "youtube.com.example.org"))
-        assertFalse(UrlRules.staysInApp("https", "accounts.google.com"))
+        assertTrue(UrlRules.staysInApp("https", "accounts.google.com"))
+        assertFalse(UrlRules.staysInApp("https", "mail.google.com"))
     }
 
     @Test

@@ -7,10 +7,11 @@ A small Android WebView client for m.youtube.com. No account, no third-party bac
 - Background and screen-off playback with lock-screen and notification controls
 - Fullscreen swipes: left side for brightness, right side for volume
 - Fold and unfold without reloading the page
-- OLED black with Catppuccin Mocha accents and JetBrains Mono; Shorts, account features and app promos hidden
+- OLED black with a pastel red accent; Shorts, app promos and (signed out) account buttons hidden
+- Mini player, picture-in-picture and optional Google sign-in (Google may refuse it in apps)
 - Home and search cards with the title over the thumbnail
 - Two columns on the unfolded screen, for the feed and the watch page
-- Bottom bar with Home, on-device watch history and settings (switches, data clearing, layout report)
+- Icon bar (swipe down to hide) with Home, on-device watch history and settings (switches, data clearing, layout report)
 
 ## Build
 Needs JDK 17+ and the Android SDK (`compileSdk 36`).
@@ -25,9 +26,6 @@ untracked `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `
 ## When YouTube changes
 - Clutter reappears or colours look off: `app/src/main/assets/css/`
 - Ads or lock-screen controls break: `app/src/main/assets/inject.js`
-
-## Font
-JetBrains Mono is bundled under the SIL Open Font License (`app/src/main/assets/font/OFL.txt`).
 
 ## Notes
 Ad blocking and background playback are against YouTube's terms of service. This is for

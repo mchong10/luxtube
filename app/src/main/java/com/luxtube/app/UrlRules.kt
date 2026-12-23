@@ -26,6 +26,8 @@ object UrlRules {
         "youtube.com",
         "youtu.be",
         "consent.google.com",
+        "accounts.google.com",
+        "accounts.youtube.com",
     )
 
     private fun matches(host: String, domain: String) = host == domain || host.endsWith(".$domain")
