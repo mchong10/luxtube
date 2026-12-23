@@ -1,0 +1,154 @@
+package com.luxtube.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.text.format.DateUtils
+import android.util.LruCache
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/** Watch history as cards with the title over the thumbnail; two columns when unfolded. */
+class HistoryView(
+    context: Context,
+    private val history: WatchHistory,
+    private val onPick: (Watched) -> Unit,
+) : FrameLayout(context) {
+
+    private val io = Executors.newFixedThreadPool(3)
+    private val thumbnails = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private var items = emptyList<Watched>()
+    private val empty = Ui.text(context, "Nothing watched yet", 14f, R.color.text_dim)
+    private val adapter = Cards()
+    private val grid = GridView(context).apply {
+        adapter = this@HistoryView.adapter
+        horizontalSpacing = context.dp(12)
+        verticalSpacing = context.dp(12)
+        setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(96))
+        clipToPadding = false
+        selector = GradientDrawable()
+        setOnItemClickListener { _, _, position, _ -> onPick(items[position]) }
+    }
+
+    init {
+        setBackgroundColor(context.getColor(R.color.scrim))
+        isClickable = true
+        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(Ui.text(context, "HISTORY", 22f, R.color.red).apply {
+            setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(8))
+        })
+        column.addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        addView(column)
+        addView(empty, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        visibility = GONE
+    }
+
+    fun open() {
+        items = history.all()
+        empty.visibility = if (items.isEmpty()) VISIBLE else GONE
+        adapter.notifyDataSetChanged()
+        grid.setSelection(0)
+        visibility = VISIBLE
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val columns = if (w >= context.dp(700)) 2 else 1
+        if (grid.numColumns != columns) post { grid.numColumns = columns }
+    }
+
+    fun release() {
+        io.shutdownNow()
+    }
+
+    private fun load(id: String, into: ImageView) {
+        into.tag = id
+        val cached = thumbnails[id]
+        into.setImageBitmap(cached)
+        if (cached != null || !UrlRules.isVideoId(id) || io.isShutdown) return
+        io.execute {
+            val bitmap = runCatching {
+                val c = URL("https://i.ytimg.com/vi/$id/mqdefault.jpg").openConnection() as HttpURLConnection
+                c.connectTimeout = 8000
+                c.readTimeout = 8000
+                try {
+                    c.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    c.disconnect()
+                }
+            }.getOrNull() ?: return@execute
+            post {
+                thumbnails.put(id, bitmap)
+                if (into.tag == id) into.setImageBitmap(bitmap)
+            }
+        }
+    }
+
+    /** A 16:9 box. */
+    private class Card(context: Context) : FrameLayout(context) {
+        val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val title: TextView = Ui.text(context, "", 14f).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val detail: TextView = Ui.text(context, "", 11f, R.color.text_dim).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        init {
+            background = Ui.panel(context)
+            clipToOutline = true
+            addView(image, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            val labels = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(context.dp(10), context.dp(28), context.dp(10), context.dp(8))
+                val shade = context.getColor(R.color.crust) and 0x00FFFFFF
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(shade, shade or (0xE6 shl 24), shade or (0xF0 shl 24)),
+                )
+                addView(title)
+                addView(detail)
+            }
+            addView(labels, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY))
+        }
+    }
+
+    private inner class Cards : BaseAdapter() {
+        override fun getCount() = items.size
+        override fun getItem(position: Int) = items[position]
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val card = convertView as? Card ?: Card(parent.context)
+            val item = items[position]
+            card.title.text = item.title
+            val ago = DateUtils.getRelativeTimeSpanString(item.time)
+            card.detail.text = listOf(item.channel, ago).filter { it.isNotEmpty() }.joinToString(" · ")
+            load(item.id, card.image)
+            return card
+        }
+    }
+}

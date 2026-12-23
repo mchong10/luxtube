@@ -26,12 +26,11 @@ class SettingsMenu(
     interface Actions {
         fun onClear(what: Clear)
         fun onShareLayoutReport()
-        fun onCloseMenu()
     }
 
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(24))
+        setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(104))
     }
 
     init {
@@ -46,15 +45,13 @@ class SettingsMenu(
 
     fun open() {
         column.removeAllViews()
-        column.addView(Ui.text(context, "SETTINGS", 22f, R.color.lavender))
+        column.addView(Ui.text(context, "SETTINGS", 22f, R.color.red))
         section("FEATURES")
         Feature.entries.forEach { column.addView(toggle(it), spaced()) }
         section("DATA")
         Clear.entries.forEach { column.addView(clearButton(it), spaced()) }
         section("TROUBLESHOOTING")
         column.addView(Ui.button(context, "Share layout report") { actions.onShareLayoutReport() }, spaced())
-        section("")
-        column.addView(Ui.button(context, "Close") { actions.onCloseMenu() }, spaced())
         scrollTo(0, 0)
         visibility = View.VISIBLE
     }
@@ -68,7 +65,7 @@ class SettingsMenu(
         fun paint() {
             val on = settings[feature]
             state.text = if (on) "[ON ]" else "[OFF]"
-            state.setTextColor(context.getColor(if (on) R.color.mint else R.color.text_dim))
+            state.setTextColor(context.getColor(if (on) R.color.green else R.color.text_dim))
         }
         paint()
         val labels = LinearLayout(context).apply {

@@ -7,9 +7,10 @@ A small Android WebView client for m.youtube.com. No account, no third-party bac
 - Background and screen-off playback with lock-screen and notification controls
 - Fullscreen swipes: left side for brightness, right side for volume
 - Fold and unfold without reloading the page
-- OLED theme with sharp corners and JetBrains Mono; Shorts, account features and app promos hidden
-- Two-column watch page on the unfolded screen
-- Three-finger tap opens settings: feature switches, data clearing and a layout report
+- OLED black with Catppuccin Mocha accents and JetBrains Mono; Shorts, account features and app promos hidden
+- Home and search cards with the title over the thumbnail
+- Two columns on the unfolded screen, for the feed and the watch page
+- Bottom bar with Home, on-device watch history and settings (switches, data clearing, layout report)
 
 ## Build
 Needs JDK 17+ and the Android SDK (`compileSdk 36`).

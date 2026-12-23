@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Catppuccin Mocha on OLED black -->
     <color name="oled">#FF000000</color>
-    <color name="surface">#E6141218</color>
-    <color name="lavender">#FFC9B8FF</color>
-    <color name="mint">#FFB8F2D8</color>
-    <color name="peach">#FFFFD3B8</color>
-    <color name="text">#FFF4F1FA</color>
-    <color name="text_dim">#FFA9A4B5</color>
-    <color name="line">#55C9B8FF</color>
-    <color name="scrim">#F2000000</color>
-    <color name="track">#33FFFFFF</color>
+    <color name="crust">#FF11111B</color>
+    <color name="surface">#F2181825</color>
+    <color name="scrim">#FF000000</color>
+    <color name="line">#FF313244</color>
+    <color name="red">#FFF38BA8</color>
+    <color name="green">#FFA6E3A1</color>
+    <color name="peach">#FFFAB387</color>
+    <color name="text">#FFCDD6F4</color>
+    <color name="text_dim">#FFA6ADC8</color>
+    <color name="track">#FF45475A</color>
 </resources>

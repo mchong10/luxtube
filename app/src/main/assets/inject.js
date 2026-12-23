@@ -187,27 +187,129 @@
       'ytm-watch ytm-video-with-context-renderer, ytm-watch ytm-compact-video-renderer, ytm-watch yt-lockup-view-model');
     return item ? item.closest('ytm-item-section-renderer') : null;
   }
+  // YouTube sizes these from the full window width. Inline !important outranks its own rules.
+  var sized = [];
+  function fitPlayer(height) {
+    sized.forEach(function (el) {
+      ['height', 'min-height', 'max-height', 'padding'].forEach(function (p) { el.style.removeProperty(p); });
+    });
+    sized = [];
+    if (!height) return;
+    document.querySelectorAll('#player-container-id #player, #player-container-id #movie_player, ytm-watch .player-size, ytm-watch .player-placeholder')
+      .forEach(function (el) {
+        el.style.setProperty('height', height + 'px', 'important');
+        el.style.setProperty('min-height', '0', 'important');
+        el.style.setProperty('max-height', height + 'px', 'important');
+        el.style.setProperty('padding', '0', 'important');
+        sized.push(el);
+      });
+  }
+  var lastHeight = 0;
   function layout() {
     var root = document.documentElement;
     var watching = location.pathname === '/watch';
     var related = watching ? findRelated() : null;
     if (related && related.getAttribute('data-lux') !== 'related') related.setAttribute('data-lux', 'related');
     var box = document.getElementById('player-container-id');
-    var on = !!(CONFIG.wide && !CONFIG.hideRelated && related && box &&
-                !document.fullscreenElement && window.innerWidth >= WIDE_FROM);
+    var roomy = !!CONFIG.wide && window.innerWidth >= WIDE_FROM;
+    if (watching !== root.classList.contains('lux-watch')) root.classList.toggle('lux-watch', watching);
+    if ((roomy && !watching) !== root.classList.contains('lux-grid')) root.classList.toggle('lux-grid', roomy && !watching);
+    var on = !!(roomy && !CONFIG.hideRelated && related && box && !document.fullscreenElement);
+    var height = 0;
     if (on) {
       var side = Math.max(280, Math.round(window.innerWidth * 0.36));
       if (window.scrollY < 5 || !headerBottom) headerBottom = Math.max(0, Math.round(box.getBoundingClientRect().top));
       root.style.setProperty('--lux-side', side + 'px');
-      root.style.setProperty('--lux-video-h', Math.round((window.innerWidth - side) * 9 / 16) + 'px');
+      height = Math.round((window.innerWidth - side) * 9 / 16);
+      root.style.setProperty('--lux-video-h', height + 'px');
       root.style.setProperty('--lux-top', headerBottom + 'px');
     }
     // Touch the class only on a real change: the observer below watches it.
     if (on !== root.classList.contains('lux-wide')) {
       root.classList.toggle('lux-wide', on);
+    }
+    fitPlayer(height);
+    if (height !== lastHeight) {
+      lastHeight = height;
       window.dispatchEvent(new Event('resize')); // lets the player re-measure itself
     }
   }
+
+  /* ---------- Cards: title over the thumbnail ---------- */
+  var CARDS = ['ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'yt-lockup-view-model']
+    .map(function (c) { return 'ytm-browse ' + c + ':not([data-lux-card]), ytm-search ' + c + ':not([data-lux-card])'; })
+    .join(', ');
+  // Finds the thumbnail and text blocks by what they contain, so class renames do not matter.
+  function decorateCards() {
+    if (!CONFIG.theme) return;
+    document.querySelectorAll(CARDS).forEach(function (card) {
+      var title = card.querySelector('h3, h4');
+      var image = card.querySelector('img');
+      if (!title || !image || title.contains(image)) return;
+      var thumb = image;
+      while (thumb.parentElement !== card && !thumb.parentElement.contains(title)) thumb = thumb.parentElement;
+      var details = title;
+      while (details.parentElement !== card && !details.parentElement.contains(image)) details = details.parentElement;
+      if (details.parentElement !== thumb.parentElement) return;
+      thumb.parentElement.setAttribute('data-lux-frame', '');
+      thumb.setAttribute('data-lux-thumb', '');
+      details.setAttribute('data-lux-details', '');
+      card.setAttribute('data-lux-card', '');
+    });
+  }
+
+  /* ---------- Red icons that ignore the CSS variables ---------- */
+  function isRed(colour) {
+    var m = /rgb\((\d+), (\d+), (\d+)/.exec(colour || '');
+    return !!m && +m[1] > 170 && +m[2] < 70 && +m[3] < 90;
+  }
+  function recolour() {
+    if (!CONFIG.theme) return;
+    document.querySelectorAll('svg path:not([data-lux-c]), svg rect:not([data-lux-c])').forEach(function (shape) {
+      var fill = getComputedStyle(shape).fill;
+      if (!fill) return;
+      shape.setAttribute('data-lux-c', '');
+      if (isRed(fill)) shape.style.setProperty('fill', '#f38ba8', 'important');
+    });
+  }
+
+  /* ---------- Feed filters, shown in a native panel ---------- */
+  var BAR = 'ytm-feed-filter-chip-bar-renderer, ytm-browse ytm-chip-cloud-renderer, ytm-search ytm-chip-cloud-renderer';
+  var CHIP = 'ytm-chip-cloud-chip-renderer, yt-chip-cloud-chip-view-model, chip-view-model';
+  function chips() {
+    var bars = document.querySelectorAll(BAR);
+    for (var i = 0; i < bars.length; i++) {
+      var found = bars[i].querySelectorAll(CHIP);
+      // Only hide a bar once its chips are known to be reachable from the native button.
+      if (found.length) {
+        if (!bars[i].hasAttribute('data-lux-filters')) bars[i].setAttribute('data-lux-filters', '');
+        return Array.prototype.slice.call(found);
+      }
+    }
+    return [];
+  }
+  var hadFilters = false;
+  function announceFilters() {
+    var has = location.pathname !== '/watch' && chips().length > 0;
+    if (has !== hadFilters && window.AndroidBridge) {
+      hadFilters = has;
+      window.AndroidBridge.onFilters(has);
+    }
+  }
+  api.filters = function () {
+    return chips().map(function (c) {
+      var selected = c.classList.contains('selected') || !!c.querySelector('[aria-selected="true"]');
+      return { label: c.textContent.trim(), selected: selected };
+    });
+  };
+  api.pickFilter = function (index) {
+    var chip = chips()[index];
+    if (chip) (chip.querySelector('button, [role="tab"], .chip-container') || chip).click();
+  };
+  api.home = function () {
+    if (location.pathname === '/') { window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
+    return click('button.mobile-topbar-header-endpoint'); // stays inside the app, no full reload
+  };
   window.addEventListener('resize', layout);
   document.addEventListener('fullscreenchange', layout);
 
@@ -224,14 +326,14 @@
     var lines = ['window ' + innerWidth + 'x' + innerHeight + ' path ' + location.pathname +
                  ' wide ' + document.documentElement.classList.contains('lux-wide')];
     (function walk(el, depth) {
-      if (depth > 9 || lines.length > 600 || /^(SCRIPT|STYLE|LINK|svg)$/i.test(el.tagName)) return;
+      if (depth > 16 || lines.length > 900 || /^(SCRIPT|STYLE|LINK|svg)$/i.test(el.tagName)) return;
       var r = el.getBoundingClientRect();
       var cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
       var section = el.getAttribute('section-identifier');
       lines.push(new Array(depth + 1).join(' ') + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
                  (cls ? '.' + cls : '') + (section ? '[' + section + ']' : '') + ' ' +
                  Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
-      for (var i = 0; i < el.children.length && i < 6; i++) walk(el.children[i], depth + 1);
+      for (var i = 0; i < el.children.length && i < 5; i++) walk(el.children[i], depth + 1);
     })(document.body, 0);
     return lines.join('\n');
   };
@@ -243,6 +345,9 @@
     ensureStyle();
     skipAds();
     layout();
+    decorateCards();
+    recolour();
+    announceFilters();
   }
   function observe() {
     if (!document.documentElement) return setTimeout(observe, 10);

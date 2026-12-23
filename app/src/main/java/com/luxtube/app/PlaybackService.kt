@@ -148,7 +148,7 @@ class PlaybackService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setColor(getColor(R.color.lavender))
+            .setColor(getColor(R.color.red))
             .setContentTitle(track.title.ifEmpty { getString(R.string.app_name) })
             .setContentText(track.channel)
             .setLargeIcon(artwork)

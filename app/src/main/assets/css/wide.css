@@ -34,6 +34,25 @@ html.lux-wide [data-lux="related"] {
   overflow-y: auto !important;
   overscroll-behavior: contain;
   background: #000 !important;
-  border-left: 1px solid rgba(201, 184, 255, 0.20);
+  border-left: 1px solid #313244;
+  padding: 0 8px 88px !important;
+  box-sizing: border-box;
   z-index: 3;
+}
+
+/* Unfolded home and search: two columns. Shelves and messages still span the full width. */
+html.lux-grid ytm-browse .rich-grid-renderer-contents,
+html.lux-grid ytm-search ytm-item-section-renderer > lazy-list {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+  align-content: start;
+  align-items: start;
+}
+html.lux-grid ytm-browse .rich-grid-renderer-contents > *,
+html.lux-grid ytm-search ytm-item-section-renderer > lazy-list > * { grid-column: 1 / -1; min-width: 0; }
+html.lux-grid ytm-browse .rich-grid-renderer-contents > :is(ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer),
+html.lux-grid ytm-search ytm-item-section-renderer > lazy-list > :is(ytm-video-with-context-renderer, ytm-compact-video-renderer) {
+  grid-column: auto;
+  width: auto !important;
 }

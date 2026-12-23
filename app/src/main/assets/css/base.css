@@ -9,8 +9,8 @@
 .ytp-paid-content-overlay,
 .ytp-suggested-action,
 .ytp-ce-element,
-ytm-pivot-bar-item-renderer:has(.pivot-subs),
-ytm-pivot-bar-item-renderer:has(.pivot-library),
+/* the app's own bottom bar replaces YouTube's */
+ytm-pivot-bar-renderer,
 ytm-mobile-topbar-renderer [aria-label="Notifications"],
 ytm-notification-topbar-button-renderer,
 ytm-mobile-topbar-renderer [aria-label="Sign in"],
@@ -26,3 +26,6 @@ yt-mealbar-promo-renderer,
 [aria-label="Open app"],
 ytm-open-app-promo-renderer,
 .mobile-topbar-header-sign-in-button { display: none !important; }
+
+/* Room to scroll past the floating bar */
+ytm-app { padding-bottom: 88px !important; }

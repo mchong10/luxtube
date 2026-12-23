@@ -6,8 +6,10 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.TextView
 
-/** The one panel style used by every native view: sharp, dark, with a thin lavender edge. */
+/** The one panel style used by every native view: dark, lightly rounded, with a thin edge. */
 object Ui {
+    const val RADIUS = 6
+
     private var mono: Typeface? = null
 
     fun mono(context: Context): Typeface = mono ?: Typeface.createFromAsset(
@@ -16,6 +18,7 @@ object Ui {
 
     fun panel(context: Context, fill: Int = R.color.surface, edge: Int = R.color.line) =
         GradientDrawable().apply {
+            cornerRadius = context.dp(RADIUS).toFloat()
             setColor(context.getColor(fill))
             setStroke(context.dp(1), context.getColor(edge))
         }
@@ -29,10 +32,10 @@ object Ui {
         }
 
     fun button(context: Context, value: CharSequence, onClick: (TextView) -> Unit) =
-        text(context, value, 14f, R.color.lavender).apply {
+        text(context, value, 14f, R.color.red).apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(48)
-            background = panel(context, edge = R.color.lavender)
+            background = panel(context, edge = R.color.red)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick(this) }

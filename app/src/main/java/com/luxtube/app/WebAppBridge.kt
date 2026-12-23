@@ -11,6 +11,7 @@ import android.webkit.JavascriptInterface
 class WebAppBridge(
     private val onTrack: (Track) -> Unit,
     private val onFullscreenVideo: (Int, Int) -> Unit,
+    private val onFiltersAvailable: (Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -39,6 +40,11 @@ class WebAppBridge(
     @JavascriptInterface
     fun onVideoSize(width: Int, height: Int) {
         main.post { onFullscreenVideo(width, height) }
+    }
+
+    @JavascriptInterface
+    fun onFilters(available: Boolean) {
+        main.post { onFiltersAvailable(available) }
     }
 
     private fun toMs(seconds: Double) =

@@ -3,7 +3,7 @@
     <!-- A dark (non-light) theme makes WebView report prefers-color-scheme: dark. -->
     <style name="Theme.LuxTube" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/oled</item>
-        <item name="android:colorAccent">@color/lavender</item>
+        <item name="android:colorAccent">@color/red</item>
         <item name="android:statusBarColor">@color/oled</item>
         <item name="android:navigationBarColor">@color/oled</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>

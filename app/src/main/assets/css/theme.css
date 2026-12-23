@@ -1,4 +1,4 @@
-/* Sharp corners, JetBrains Mono, OLED black, no red. */
+/* Catppuccin Mocha accents on OLED black, light rounding, JetBrains Mono. */
 @font-face {
   font-family: "LuxMono";
   src: url("https://m.youtube.com/__luxtube__/font.ttf") format("truetype");
@@ -7,18 +7,23 @@
 }
 
 html, html[dark], [dark] {
-  --lux-lavender: #c9b8ff;
-  --lux-mint: #b8f2d8;
-  --lux-peach: #ffd3b8;
-  --lux-panel: #0b0a0f;
-  --lux-line: rgba(201, 184, 255, 0.20);
+  --lux-red: #f38ba8;
+  --lux-rosewater: #f5e0dc;
+  --lux-peach: #fab387;
+  --lux-text: #cdd6f4;
+  --lux-subtext: #a6adc8;
+  --lux-panel: #181825;
+  --lux-line: #313244;
+  --lux-radius: 6px;
 
   --yt-spec-base-background: #000 !important;
   --yt-spec-raised-background: var(--lux-panel) !important;
   --yt-spec-menu-background: var(--lux-panel) !important;
-  --yt-spec-inverted-background: #f4f1fa !important;
-  --yt-spec-additive-background: rgba(201, 184, 255, 0.10) !important;
-  --yt-spec-badge-chip-background: rgba(201, 184, 255, 0.10) !important;
+  --yt-spec-inverted-background: var(--lux-text) !important;
+  --yt-spec-text-primary: var(--lux-text) !important;
+  --yt-spec-text-secondary: var(--lux-subtext) !important;
+  --yt-spec-additive-background: rgba(205, 214, 244, 0.08) !important;
+  --yt-spec-badge-chip-background: rgba(205, 214, 244, 0.08) !important;
   --yt-spec-general-background-a: #000 !important;
   --yt-spec-general-background-b: #000 !important;
   --yt-spec-general-background-c: #000 !important;
@@ -26,66 +31,96 @@ html, html[dark], [dark] {
   --yt-spec-brand-background-primary: #000 !important;
   --yt-sys-color-baseline--base-background: #000 !important;
   --yt-sys-color-baseline--raised-background: var(--lux-panel) !important;
-  --yt-spec-brand-icon-active: #f4f1fa !important;
+  --yt-spec-brand-icon-active: var(--lux-text) !important;
 
-  /* every red accent */
-  --yt-spec-call-to-action: var(--lux-lavender) !important;
-  --yt-spec-static-brand-red: var(--lux-lavender) !important;
-  --yt-spec-brand-button-background: var(--lux-lavender) !important;
-  --yt-spec-brand-link-text: var(--lux-lavender) !important;
-  --yt-spec-red-indicator: var(--lux-lavender) !important;
+  /* every red accent becomes pastel */
+  --yt-spec-call-to-action: var(--lux-red) !important;
+  --yt-spec-static-brand-red: var(--lux-red) !important;
+  --yt-spec-brand-button-background: var(--lux-red) !important;
+  --yt-spec-brand-link-text: var(--lux-red) !important;
+  --yt-spec-red-indicator: var(--lux-red) !important;
   --yt-spec-error-indicator: var(--lux-peach) !important;
-  --yt-spec-static-overlay-background-brand: var(--lux-lavender) !important;
-  --yt-sys-color-baseline--static-brand-red: var(--lux-lavender) !important;
+  --yt-spec-static-overlay-background-brand: var(--lux-red) !important;
+  --yt-sys-color-baseline--static-brand-red: var(--lux-red) !important;
   --yt-sys-color-baseline--brand-background-solid: #000 !important;
-  --yt-sys-color-baseline--call-to-action: var(--lux-lavender) !important;
+  --yt-sys-color-baseline--call-to-action: var(--lux-red) !important;
   color-scheme: dark;
 }
 
-*, *::before, *::after { border-radius: 0 !important; }
+*:not(html):not(body) { border-radius: var(--lux-radius) !important; }
+html.lux-wide #player-container-id, :fullscreen, :fullscreen * { border-radius: 0 !important; }
 html, body, body *, input, button, textarea {
   font-family: "LuxMono", monospace !important;
   letter-spacing: -0.02em !important;
 }
 html, body, ytm-app, ytm-browse, ytm-watch, ytm-search { background-color: #000 !important; }
 
-/* ---------- One panel style everywhere ---------- */
-ytm-mobile-topbar-renderer, .mobile-topbar-header {
-  background: #000 !important;
-  border-bottom: 1px solid var(--lux-line) !important;
+/* ---------- Top bar ---------- */
+ytm-mobile-topbar-renderer, .mobile-topbar-header-background { background: #000 !important; }
+header.mobile-topbar-header { background: #000 !important; }
+html:not(.lux-watch) header.mobile-topbar-header {
+  background: var(--lux-panel) !important;
+  border: 1px solid var(--lux-line) !important;
+  height: 44px !important;
+  margin: 4px 10px 0 !important;
 }
+ytm-home-logo c3-icon, ytm-home-logo svg, #home-icon { display: none !important; }
+button.mobile-topbar-header-endpoint {
+  display: flex !important;
+  align-items: center !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 12px !important;
+}
+button.mobile-topbar-header-endpoint::after {
+  content: "LUXTUBE";
+  color: var(--lux-red);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+}
+ytm-home-logo { display: flex !important; align-items: center !important; height: 100% !important; }
+
+/* ---------- One panel style everywhere ---------- */
 ytm-slim-video-metadata-section-renderer,
 ytm-item-section-renderer[section-identifier="comments-entry-point"],
-ytm-comments-entry-point-header-renderer,
+yt-video-metadata-carousel-view-model,
 ytm-engagement-panel,
 ytm-menu-popup-renderer,
 .bottom-sheet-media-menu-item,
-ytm-searchbox,
-.searchbox-input-container {
+.ytSearchboxComponentInputBox {
   background: var(--lux-panel) !important;
   border: 1px solid var(--lux-line) !important;
 }
-ytm-video-with-context-renderer,
-ytm-compact-video-renderer,
-ytm-rich-item-renderer { border-bottom: 1px solid var(--lux-line) !important; }
-ytm-chip-cloud-chip-renderer .chip-container,
-.ytChipShapeChip,
 .yt-spec-button-shape-next { border: 1px solid var(--lux-line) !important; }
-ytm-chip-cloud-chip-renderer.selected .chip-container,
-.ytChipShapeButtonReset[aria-selected="true"] .ytChipShapeChip {
-  background: var(--lux-lavender) !important;
-  color: #000 !important;
-}
+[data-lux-filters] { display: none !important; }
 
-/* ---------- Logo ---------- */
-ytm-home-logo svg, ytm-logo svg, .mobile-topbar-header-endpoint ytm-logo c3-icon { display: none !important; }
-ytm-home-logo::after, ytm-logo::after {
-  content: "LUXTUBE";
-  color: var(--lux-lavender);
-  font-weight: 700;
-  font-size: 16px;
+/* ---------- Home and search cards ---------- */
+ytm-browse .rich-grid-renderer-contents { padding: 8px 14px 0 !important; box-sizing: border-box; }
+ytm-search lazy-list { padding: 0 14px; box-sizing: border-box; }
+[data-lux-card] {
+  display: block !important;
+  position: relative !important;
+  overflow: hidden !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  border: 1px solid var(--lux-line) !important;
 }
-[fill="red" i], [fill="#f00" i], [fill="#ff0000" i], [fill="#f03" i], [fill="#ff0033" i] { fill: #c9b8ff !important; }
+[data-lux-frame] { display: block !important; position: relative !important; margin: 0 !important; padding: 0 !important; }
+[data-lux-thumb] { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; }
+[data-lux-details] {
+  position: absolute !important;
+  left: 0; right: 0; bottom: 0;
+  margin: 0 !important;
+  padding: 28px 8px 8px !important;
+  background: linear-gradient(to bottom, transparent, rgba(17, 17, 27, 0.92) 45%) !important;
+  box-sizing: border-box;
+}
+[data-lux-details] h3, [data-lux-details] h4 { text-shadow: 0 1px 3px #000; }
+[data-lux-thumb] :is(ytm-thumbnail-overlay-time-status-renderer, badge-shape, yt-thumbnail-bottom-overlay-view-model) {
+  top: 6px !important;
+  bottom: auto !important;
+}
 
 /* ---------- Player ---------- */
 .ytp-play-progress,
@@ -95,20 +130,23 @@ ytm-home-logo::after, ytm-logo::after {
 .ytProgressBarLineProgressBarPlayedRed,
 .ytChapteredProgressBarChapteredPlayerBarChapterSeen,
 .thumbnail-overlay-resume-playback-progress,
-.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment { background: var(--lux-lavender) !important; }
+.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment { background: var(--lux-red) !important; }
 .ytp-scrubber-button,
 .ytm-progress-bar-playhead,
 .progress-bar-playhead,
-.ytProgressBarPlayheadProgressBarPlayheadDot { background: var(--lux-mint) !important; }
+.ytProgressBarPlayheadProgressBarPlayheadDot { background: var(--lux-rosewater) !important; }
 .ytp-load-progress,
 .ytProgressBarLineProgressBarLoaded { background: rgba(255, 255, 255, 0.28) !important; }
 .badge-style-type-live-now,
 ytm-thumbnail-overlay-time-status-renderer[data-style="LIVE"],
 .ytBadgeShapeThumbnailLive,
 .badge-shape-wiz--thumbnail-live,
-.ytp-live-badge::before { background-color: var(--lux-lavender) !important; color: #000 !important; }
+.ytp-live-badge::before { background-color: var(--lux-red) !important; color: #11111b !important; }
 .ytp-caption-segment {
-  background: rgba(0, 0, 0, 0.6) !important;
-  color: #f4f1fa !important;
+  background: rgba(17, 17, 27, 0.7) !important;
+  color: var(--lux-text) !important;
   padding: 1px 6px !important;
 }
+
+/* Page loading bars; the video's own buffering spinner is left alone */
+#global-loader, yt-page-navigation-progress, ytm-page-navigation-progress { display: none !important; }
