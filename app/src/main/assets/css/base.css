@@ -29,7 +29,7 @@ ytm-video-preview-portal,
 #video-preview-portal { display: none !important; }
 
 /* Mini player and picture-in-picture: nothing but the video */
-html.lux-mini ytm-app,
+html.lux-mini ytm-app { visibility: hidden !important; }
 html.lux-mini #player-control-container,
 html.lux-mini #player-endscreen-container,
 html.lux-mini #player-thumbnail-overlay,
