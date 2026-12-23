@@ -123,14 +123,16 @@ class PlaybackService : Service() {
         // Position is tracked by the session; only rebuild the notification when it looks different.
         val look = listOf(track.title, track.channel, track.playing, artwork)
         if (look == shown) return
-        shown = look
 
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification(track),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
+        // Android can refuse this from the background; leaving `shown` unset retries next update.
+        runCatching {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification(track),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            )
+        }.onSuccess { shown = look }
     }
 
     private fun notification(track: Track): Notification {
