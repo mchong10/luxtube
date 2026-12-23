@@ -11,7 +11,11 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -23,10 +27,12 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
@@ -35,6 +41,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
@@ -42,9 +50,10 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import java.io.ByteArrayInputStream
+import org.json.JSONTokener
 import kotlin.math.roundToInt
 
-class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Listener {
+class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Listener, SettingsMenu.Actions {
 
     private lateinit var root: FrameLayout
     private lateinit var web: BackgroundWebView
@@ -53,12 +62,18 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     private lateinit var offline: OfflineView
     private lateinit var progress: ProgressBar
     private lateinit var scripts: PageScripts
+    private lateinit var settings: AppSettings
+    private lateinit var menu: SettingsMenu
+    private lateinit var threeFingers: ThreeFingerTap
     private lateinit var audio: AudioManager
     private lateinit var windowInfo: WindowInfoTrackerCallbackAdapter
 
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
-    private var documentStartInjection = false
+    private var script = ""
+    private var scriptHandler: ScriptHandler? = null
+    private var settingsOnOpen = emptySet<Feature>()
+    private var forgetHistory = false
     private var serviceRunning = false
     private var mainFrameFailed = false
 
@@ -70,6 +85,7 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             when {
+                menu.visibility == View.VISIBLE -> onCloseMenu()
                 fullscreenView != null -> exitFullscreen()
                 web.canGoBack() -> web.goBack()
                 // Keep playing behind the launcher instead of destroying the player.
@@ -87,8 +103,14 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         }
         audio = getSystemService(AudioManager::class.java)
         scripts = PageScripts(this)
+        settings = AppSettings(this)
+        threeFingers = ThreeFingerTap(ViewConfiguration.get(this).scaledTouchSlop * 3) { openMenu() }
         buildViews()
         configureWebView()
+        applySettings()
+        if (settings.firstRun()) {
+            Toast.makeText(this, "Tap with three fingers for settings", Toast.LENGTH_LONG).show()
+        }
         onBackPressedDispatcher.addCallback(this, backCallback)
         windowInfo = WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this))
         PlaybackHub.controls = this
@@ -129,9 +151,11 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         root.addView(hud, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply {
             topMargin = dp(48)
         })
+        menu = SettingsMenu(this, settings, this)
+        root.addView(menu, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
-        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+        val applyInsets = androidx.core.view.OnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
@@ -139,6 +163,8 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.setOnApplyWindowInsetsListener(content, applyInsets)
+        ViewCompat.setOnApplyWindowInsetsListener(menu, applyInsets)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -161,28 +187,31 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         web.addJavascriptInterface(WebAppBridge(::onTrack, ::onVideoSize), "AndroidBridge")
 
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(web, scripts.bundle, setOf("https://*.youtube.com"))
-            documentStartInjection = true
-        }
-
+        // YouTube's service worker makes requests that bypass the WebViewClient.
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest) = intercept(request)
+        })
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
     }
 
+    /** Serves the bundled font and drops ad requests. Called off the main thread. */
+    private fun intercept(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url
+        if (url.path == FONT_PATH && UrlRules.staysInApp(url.scheme, url.host)) return fontResponse()
+        if (!settings[Feature.AD_BLOCK] || !UrlRules.isAd(url.host, url.path)) return null
+        return WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            200,
+            "OK",
+            mapOf("Access-Control-Allow-Origin" to "https://m.youtube.com", "Access-Control-Allow-Credentials" to "true"),
+            ByteArrayInputStream(ByteArray(0)),
+        )
+    }
+
     private inner class Client : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            val url = request.url
-            if (!UrlRules.isAd(url.host, url.path)) return null
-            return WebResourceResponse(
-                "text/plain",
-                "utf-8",
-                200,
-                "OK",
-                mapOf("Access-Control-Allow-Origin" to "https://m.youtube.com", "Access-Control-Allow-Credentials" to "true"),
-                ByteArrayInputStream(ByteArray(0)),
-            )
-        }
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = intercept(request)
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
@@ -202,6 +231,10 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
 
         override fun onPageFinished(view: WebView, url: String) {
             inject()
+            if (forgetHistory) {
+                forgetHistory = false
+                view.clearHistory()
+            }
             if (!mainFrameFailed) offline.visibility = View.GONE
         }
 
@@ -316,7 +349,7 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
     private fun onTrack(track: Track) {
         if (isDestroyed) return
         PlaybackHub.publish(track)
-        if (track.playing && !serviceRunning) {
+        if (track.playing && !serviceRunning && settings[Feature.BACKGROUND]) {
             // Android only allows this while we are visible; if refused, try on the next update.
             serviceRunning = runCatching {
                 ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
@@ -379,7 +412,8 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
         windowInfo.removeWindowLayoutInfoListener(layoutConsumer)
         CookieManager.getInstance().flush()
         super.onStop()
-        // WebView is intentionally not paused, so audio continues.
+        // With background play on, the WebView is intentionally left running.
+        if (!settings[Feature.BACKGROUND]) pause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -406,9 +440,119 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
 
     /** Fallback for WebView versions without document-start scripts. */
     private fun inject() {
-        if (documentStartInjection) return
-        web.evaluateJavascript(scripts.bundle, null)
+        if (scriptHandler != null) return
+        web.evaluateJavascript(script, null)
     }
+
+    // --- Settings ---
+
+    /** Pushes the current switches into the native views and the next page load. */
+    private fun applySettings() {
+        web.keepAlive = settings[Feature.BACKGROUND]
+        fullscreenLayer.swipesEnabled = settings[Feature.GESTURES]
+        if (!settings[Feature.BACKGROUND]) stopPlaybackService()
+        script = scripts.build(settings.snapshot())
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            scriptHandler?.remove()
+            scriptHandler = WebViewCompat.addDocumentStartJavaScript(web, script, setOf("https://*.youtube.com"))
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = when (threeFingers.feed(ev)) {
+        ThreeFingerTap.Result.PASS -> super.dispatchTouchEvent(ev)
+        ThreeFingerTap.Result.CANCEL_CHILDREN -> {
+            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            true
+        }
+        ThreeFingerTap.Result.SWALLOW -> true
+    }
+
+    private fun openMenu() {
+        if (menu.visibility == View.VISIBLE) return
+        settingsOnOpen = settings.snapshot()
+        menu.open()
+    }
+
+    override fun onCloseMenu() {
+        menu.visibility = View.GONE
+        val changed = (settingsOnOpen - settings.snapshot()) + (settings.snapshot() - settingsOnOpen)
+        if (changed.isEmpty()) return
+        applySettings()
+        // Gestures are native; everything else needs the page loaded afresh.
+        if (changed != setOf(Feature.GESTURES)) reloadInPlace()
+    }
+
+    /** Reloads, returning to the same point in the video. */
+    private fun reloadInPlace() {
+        exitFullscreen()
+        web.evaluateJavascript("window.__luxtube ? window.__luxtube.position() : 0") { result ->
+            val seconds = result?.toIntOrNull() ?: 0
+            val url = web.url?.let(Uri::parse)
+            if (url == null || url.path != "/watch" || seconds <= 0) {
+                web.reload()
+                return@evaluateJavascript
+            }
+            val next = url.buildUpon().clearQuery()
+            url.queryParameterNames.filter { it != "t" }.forEach { next.appendQueryParameter(it, url.getQueryParameter(it)) }
+            next.appendQueryParameter("t", "${seconds}s")
+            web.loadUrl(next.build().toString())
+        }
+    }
+
+    override fun onClear(what: SettingsMenu.Clear) {
+        val cookies = CookieManager.getInstance()
+        fun startOver() {
+            if (isDestroyed) return
+            cookies.flush()
+            forgetHistory = true
+            web.loadUrl(HOME)
+        }
+        stopPlaybackService()
+        when (what) {
+            SettingsMenu.Clear.HISTORY -> {
+                web.evaluateJavascript("window.__luxtube && window.__luxtube.clearSiteData()", null)
+                web.postDelayed(::startOver, 500)
+            }
+            SettingsMenu.Clear.COOKIES -> cookies.removeAllCookies { startOver() }
+            SettingsMenu.Clear.CACHE -> {
+                web.clearCache(true)
+                startOver()
+            }
+            SettingsMenu.Clear.EVERYTHING -> {
+                web.evaluateJavascript("window.__luxtube && window.__luxtube.clearSiteData()", null)
+                web.clearCache(true)
+                web.clearFormData()
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+                    WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) {
+                        cookies.removeAllCookies { startOver() }
+                    }
+                } else {
+                    WebStorage.getInstance().deleteAllData()
+                    web.postDelayed({ cookies.removeAllCookies { startOver() } }, 500)
+                }
+            }
+        }
+    }
+
+    override fun onShareLayoutReport() {
+        web.evaluateJavascript("window.__luxtube ? window.__luxtube.layoutReport() : ''") { result ->
+            val report = JSONTokener(result).nextValue() as? String
+            if (report.isNullOrEmpty()) return@evaluateJavascript
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+            startActivity(Intent.createChooser(send, "Share layout report"))
+        }
+    }
+
+    private fun fontResponse() = WebResourceResponse(
+        "font/ttf",
+        null,
+        200,
+        "OK",
+        mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "max-age=31536000"),
+        assets.open("font/JetBrainsMono.ttf"),
+    )
 
     private fun linkFrom(intent: Intent?): String? {
         intent ?: return null
@@ -431,5 +575,6 @@ class MainActivity : ComponentActivity(), PlayerControls, SwipeGestureLayout.Lis
 
     private companion object {
         const val HOME = "https://m.youtube.com/"
+        const val FONT_PATH = "/__luxtube__/font.ttf"
     }
 }

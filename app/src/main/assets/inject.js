@@ -4,46 +4,51 @@
   if (window.__luxtube || !/(^|\.)youtube\.com$/.test(location.hostname)) return;
 
   var CSS = "__LUXTUBE_CSS__";
+  var CONFIG = "__LUXTUBE_CONFIG__";
   var api = (window.__luxtube = {});
 
   /* ---------- Page Visibility spoof ---------- */
-  function fixed(name, value) {
-    try {
-      Object.defineProperty(document, name, { configurable: true, get: function () { return value; } });
-    } catch (e) { /* already locked */ }
+  if (CONFIG.background) {
+    var fixed = function (name, value) {
+      try {
+        Object.defineProperty(document, name, { configurable: true, get: function () { return value; } });
+      } catch (e) { /* already locked */ }
+    };
+    fixed('hidden', false);
+    fixed('webkitHidden', false);
+    fixed('visibilityState', 'visible');
+    fixed('webkitVisibilityState', 'visible');
+    ['visibilitychange', 'webkitvisibilitychange', 'freeze'].forEach(function (type) {
+      window.addEventListener(type, function (e) { e.stopImmediatePropagation(); }, true);
+    });
   }
-  fixed('hidden', false);
-  fixed('webkitHidden', false);
-  fixed('visibilityState', 'visible');
-  fixed('webkitVisibilityState', 'visible');
-  ['visibilitychange', 'webkitvisibilitychange', 'freeze'].forEach(function (type) {
-    window.addEventListener(type, function (e) { e.stopImmediatePropagation(); }, true);
-  });
 
   /* ---------- Remove ad data before the player sees it ---------- */
-  var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
-  function prune(data) {
-    if (data && typeof data === 'object') {
-      [data, data.playerResponse].forEach(function (o) {
-        if (o) AD_KEYS.forEach(function (k) { if (k in o) delete o[k]; });
-      });
+  if (CONFIG.adBlock) {
+    var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+    function prune(data) {
+      if (data && typeof data === 'object') {
+        [data, data.playerResponse].forEach(function (o) {
+          if (o) AD_KEYS.forEach(function (k) { if (k in o) delete o[k]; });
+        });
+      }
+      return data;
     }
-    return data;
+    var parse = JSON.parse;
+    JSON.parse = function () { return prune(parse.apply(this, arguments)); };
+    if (window.Response) {
+      var json = Response.prototype.json;
+      Response.prototype.json = function () { return json.apply(this, arguments).then(prune); };
+    }
+    var initial;
+    try {
+      Object.defineProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true,
+        get: function () { return initial; },
+        set: function (v) { initial = prune(v); }
+      });
+    } catch (e) { /* declared by the page already */ }
   }
-  var parse = JSON.parse;
-  JSON.parse = function () { return prune(parse.apply(this, arguments)); };
-  if (window.Response) {
-    var json = Response.prototype.json;
-    Response.prototype.json = function () { return json.apply(this, arguments).then(prune); };
-  }
-  var initial;
-  try {
-    Object.defineProperty(window, 'ytInitialPlayerResponse', {
-      configurable: true,
-      get: function () { return initial; },
-      set: function (v) { initial = prune(v); }
-    });
-  } catch (e) { /* declared by the page already */ }
 
   /* ---------- Theme ---------- */
   function ensureStyle() {
@@ -70,6 +75,7 @@
              '.ytp-ad-overlay-close-button';
   var saved = null;
   function skipAds() {
+    if (!CONFIG.adBlock) return;
     var v = video();
     if (adShowing()) {
       if (v) {
@@ -170,12 +176,73 @@
     if (history.length > 1) history.back();
   };
 
+  /* ---------- Suggestions and the unfolded two-column layout ---------- */
+  var WIDE_FROM = 700; // CSS pixels; a folded phone is well under this
+  var headerBottom = 0;
+  function findRelated() {
+    var section = document.querySelector(
+      'ytm-item-section-renderer[section-identifier="related-items"], ytm-watch-next-secondary-results-renderer');
+    if (section) return section;
+    var item = document.querySelector(
+      'ytm-watch ytm-video-with-context-renderer, ytm-watch ytm-compact-video-renderer, ytm-watch yt-lockup-view-model');
+    return item ? item.closest('ytm-item-section-renderer') : null;
+  }
+  function layout() {
+    var root = document.documentElement;
+    var watching = location.pathname === '/watch';
+    var related = watching ? findRelated() : null;
+    if (related && related.getAttribute('data-lux') !== 'related') related.setAttribute('data-lux', 'related');
+    var box = document.getElementById('player-container-id');
+    var on = !!(CONFIG.wide && !CONFIG.hideRelated && related && box &&
+                !document.fullscreenElement && window.innerWidth >= WIDE_FROM);
+    if (on) {
+      var side = Math.max(280, Math.round(window.innerWidth * 0.36));
+      if (window.scrollY < 5 || !headerBottom) headerBottom = Math.max(0, Math.round(box.getBoundingClientRect().top));
+      root.style.setProperty('--lux-side', side + 'px');
+      root.style.setProperty('--lux-video-h', Math.round((window.innerWidth - side) * 9 / 16) + 'px');
+      root.style.setProperty('--lux-top', headerBottom + 'px');
+    }
+    // Touch the class only on a real change: the observer below watches it.
+    if (on !== root.classList.contains('lux-wide')) {
+      root.classList.toggle('lux-wide', on);
+      window.dispatchEvent(new Event('resize')); // lets the player re-measure itself
+    }
+  }
+  window.addEventListener('resize', layout);
+  document.addEventListener('fullscreenchange', layout);
+
+  /* ---------- Settings menu helpers ---------- */
+  api.position = function () { var v = video(); return v && !adShowing() ? Math.floor(v.currentTime) : 0; };
+  api.clearSiteData = function () {
+    try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* blocked */ }
+    try {
+      indexedDB.databases().then(function (all) { all.forEach(function (d) { indexedDB.deleteDatabase(d.name); }); });
+    } catch (e) { /* unsupported */ }
+  };
+  // Page structure only: tag names, ids, classes and sizes. No text, links or attributes' contents.
+  api.layoutReport = function () {
+    var lines = ['window ' + innerWidth + 'x' + innerHeight + ' path ' + location.pathname +
+                 ' wide ' + document.documentElement.classList.contains('lux-wide')];
+    (function walk(el, depth) {
+      if (depth > 9 || lines.length > 600 || /^(SCRIPT|STYLE|LINK|svg)$/i.test(el.tagName)) return;
+      var r = el.getBoundingClientRect();
+      var cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+      var section = el.getAttribute('section-identifier');
+      lines.push(new Array(depth + 1).join(' ') + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+                 (cls ? '.' + cls : '') + (section ? '[' + section + ']' : '') + ' ' +
+                 Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+      for (var i = 0; i < el.children.length && i < 6; i++) walk(el.children[i], depth + 1);
+    })(document.body, 0);
+    return lines.join('\n');
+  };
+
   /* ---------- Survive YouTube's soft navigations ---------- */
   var pending = false;
   function refresh() {
     pending = false;
     ensureStyle();
     skipAds();
+    layout();
   }
   function observe() {
     if (!document.documentElement) return setTimeout(observe, 10);

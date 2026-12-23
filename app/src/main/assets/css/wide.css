@@ -1,0 +1,39 @@
+/* Unfolded watch page. Only active while inject.js has found both the player and the
+   suggestions and set html.lux-wide, so a renamed element leaves the normal layout. */
+html.lux-wide #player-container-id {
+  left: 0 !important;
+  right: var(--lux-side) !important;
+  width: auto !important;
+  height: var(--lux-video-h) !important;
+}
+html.lux-wide #player-container-id :is(#player, .player-container, .html5-video-player, .html5-video-container) {
+  width: 100% !important;
+  height: 100% !important;
+}
+html.lux-wide #player-container-id video {
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+html.lux-wide :is(.player-size, .player-placeholder) { height: var(--lux-video-h) !important; }
+html.lux-wide ytm-watch {
+  display: block;
+  width: auto !important;
+  margin-right: var(--lux-side) !important;
+}
+html.lux-wide ytm-engagement-panel { right: var(--lux-side) !important; width: auto !important; }
+html.lux-wide [data-lux="related"] {
+  display: block;
+  position: fixed !important;
+  top: var(--lux-top) !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: var(--lux-side) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  background: #000 !important;
+  border-left: 1px solid rgba(201, 184, 255, 0.20);
+  z-index: 3;
+}

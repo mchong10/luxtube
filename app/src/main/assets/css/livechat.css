@@ -1,0 +1,4 @@
+ytm-live-chat-renderer,
+ytm-live-chat-entry-point-renderer,
+#chat-container,
+#live-chat-container { display: none !important; }

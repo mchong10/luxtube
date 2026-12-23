@@ -7,5 +7,7 @@
     <color name="peach">#FFFFD3B8</color>
     <color name="text">#FFF4F1FA</color>
     <color name="text_dim">#FFA9A4B5</color>
+    <color name="line">#55C9B8FF</color>
+    <color name="scrim">#F2000000</color>
     <color name="track">#33FFFFFF</color>
 </resources>

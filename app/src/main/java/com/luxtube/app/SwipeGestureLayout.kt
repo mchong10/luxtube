@@ -23,6 +23,7 @@ class SwipeGestureLayout(context: Context) : FrameLayout(context) {
     }
 
     var listener: Listener? = null
+    var swipesEnabled = true
 
     /** Share of the height that equals a full 0 to 100% change. Tuned per posture. */
     var swipeRange = 0.7f
@@ -43,7 +44,7 @@ class SwipeGestureLayout(context: Context) : FrameLayout(context) {
                 downX = ev.x
                 downY = ev.y
                 dragging = false
-                side = sideFor(ev.x, ev.y)
+                side = if (swipesEnabled) sideFor(ev.x, ev.y) else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> side = null
             MotionEvent.ACTION_MOVE -> {

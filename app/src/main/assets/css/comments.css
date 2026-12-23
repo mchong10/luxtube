@@ -1,0 +1,4 @@
+ytm-item-section-renderer[section-identifier="comments-entry-point"],
+ytm-item-section-renderer[section-identifier="comment-item-section"],
+ytm-comments-entry-point-header-renderer,
+ytm-comment-section-renderer { display: none !important; }

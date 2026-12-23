@@ -3,12 +3,27 @@ package com.luxtube.app
 import android.content.Context
 import org.json.JSONObject
 
-/** Loads the injected CSS and JS from assets. Edit those files to restyle or fix selectors. */
-class PageScripts(context: Context) {
-    private fun read(context: Context, name: String) =
-        context.assets.open(name).bufferedReader().use { it.readText() }
+/** Builds the injected script from assets. Edit those files to restyle or fix selectors. */
+class PageScripts(private val context: Context) {
+    private fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
 
     /** Self-contained script, safe to run more than once on the same page. */
-    val bundle: String = read(context, "inject.js")
-        .replace("\"__LUXTUBE_CSS__\"", JSONObject.quote(read(context, "custom_theme.css")))
+    fun build(enabled: Set<Feature>): String {
+        val sheets = listOfNotNull(
+            "base",
+            "ads".takeIf { Feature.AD_BLOCK in enabled },
+            "theme".takeIf { Feature.THEME in enabled },
+            "shorts".takeIf { Feature.HIDE_SHORTS in enabled },
+            "comments".takeIf { Feature.HIDE_COMMENTS in enabled },
+            "related".takeIf { Feature.HIDE_RELATED in enabled },
+            "livechat".takeIf { Feature.HIDE_LIVE_CHAT in enabled },
+            "wide".takeIf { Feature.WIDE in enabled },
+        )
+        val css = sheets.joinToString("\n") { read("css/$it.css") }
+        val config = JSONObject()
+        Feature.entries.forEach { config.put(it.key, it in enabled) }
+        return read("inject.js")
+            .replace("\"__LUXTUBE_CSS__\"", JSONObject.quote(css))
+            .replace("\"__LUXTUBE_CONFIG__\"", config.toString())
+    }
 }

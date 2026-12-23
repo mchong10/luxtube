@@ -1,0 +1,114 @@
+/* Sharp corners, JetBrains Mono, OLED black, no red. */
+@font-face {
+  font-family: "LuxMono";
+  src: url("https://m.youtube.com/__luxtube__/font.ttf") format("truetype");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+html, html[dark], [dark] {
+  --lux-lavender: #c9b8ff;
+  --lux-mint: #b8f2d8;
+  --lux-peach: #ffd3b8;
+  --lux-panel: #0b0a0f;
+  --lux-line: rgba(201, 184, 255, 0.20);
+
+  --yt-spec-base-background: #000 !important;
+  --yt-spec-raised-background: var(--lux-panel) !important;
+  --yt-spec-menu-background: var(--lux-panel) !important;
+  --yt-spec-inverted-background: #f4f1fa !important;
+  --yt-spec-additive-background: rgba(201, 184, 255, 0.10) !important;
+  --yt-spec-badge-chip-background: rgba(201, 184, 255, 0.10) !important;
+  --yt-spec-general-background-a: #000 !important;
+  --yt-spec-general-background-b: #000 !important;
+  --yt-spec-general-background-c: #000 !important;
+  --yt-spec-brand-background-solid: #000 !important;
+  --yt-spec-brand-background-primary: #000 !important;
+  --yt-sys-color-baseline--base-background: #000 !important;
+  --yt-sys-color-baseline--raised-background: var(--lux-panel) !important;
+  --yt-spec-brand-icon-active: #f4f1fa !important;
+
+  /* every red accent */
+  --yt-spec-call-to-action: var(--lux-lavender) !important;
+  --yt-spec-static-brand-red: var(--lux-lavender) !important;
+  --yt-spec-brand-button-background: var(--lux-lavender) !important;
+  --yt-spec-brand-link-text: var(--lux-lavender) !important;
+  --yt-spec-red-indicator: var(--lux-lavender) !important;
+  --yt-spec-error-indicator: var(--lux-peach) !important;
+  --yt-spec-static-overlay-background-brand: var(--lux-lavender) !important;
+  --yt-sys-color-baseline--static-brand-red: var(--lux-lavender) !important;
+  --yt-sys-color-baseline--brand-background-solid: #000 !important;
+  --yt-sys-color-baseline--call-to-action: var(--lux-lavender) !important;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { border-radius: 0 !important; }
+html, body, body *, input, button, textarea {
+  font-family: "LuxMono", monospace !important;
+  letter-spacing: -0.02em !important;
+}
+html, body, ytm-app, ytm-browse, ytm-watch, ytm-search { background-color: #000 !important; }
+
+/* ---------- One panel style everywhere ---------- */
+ytm-mobile-topbar-renderer, .mobile-topbar-header {
+  background: #000 !important;
+  border-bottom: 1px solid var(--lux-line) !important;
+}
+ytm-slim-video-metadata-section-renderer,
+ytm-item-section-renderer[section-identifier="comments-entry-point"],
+ytm-comments-entry-point-header-renderer,
+ytm-engagement-panel,
+ytm-menu-popup-renderer,
+.bottom-sheet-media-menu-item,
+ytm-searchbox,
+.searchbox-input-container {
+  background: var(--lux-panel) !important;
+  border: 1px solid var(--lux-line) !important;
+}
+ytm-video-with-context-renderer,
+ytm-compact-video-renderer,
+ytm-rich-item-renderer { border-bottom: 1px solid var(--lux-line) !important; }
+ytm-chip-cloud-chip-renderer .chip-container,
+.ytChipShapeChip,
+.yt-spec-button-shape-next { border: 1px solid var(--lux-line) !important; }
+ytm-chip-cloud-chip-renderer.selected .chip-container,
+.ytChipShapeButtonReset[aria-selected="true"] .ytChipShapeChip {
+  background: var(--lux-lavender) !important;
+  color: #000 !important;
+}
+
+/* ---------- Logo ---------- */
+ytm-home-logo svg, ytm-logo svg, .mobile-topbar-header-endpoint ytm-logo c3-icon { display: none !important; }
+ytm-home-logo::after, ytm-logo::after {
+  content: "LUXTUBE";
+  color: var(--lux-lavender);
+  font-weight: 700;
+  font-size: 16px;
+}
+[fill="red" i], [fill="#f00" i], [fill="#ff0000" i], [fill="#f03" i], [fill="#ff0033" i] { fill: #c9b8ff !important; }
+
+/* ---------- Player ---------- */
+.ytp-play-progress,
+.ytm-progress-bar-played,
+.progress-bar-played,
+.ytProgressBarLineProgressBarPlayed,
+.ytProgressBarLineProgressBarPlayedRed,
+.ytChapteredProgressBarChapteredPlayerBarChapterSeen,
+.thumbnail-overlay-resume-playback-progress,
+.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment { background: var(--lux-lavender) !important; }
+.ytp-scrubber-button,
+.ytm-progress-bar-playhead,
+.progress-bar-playhead,
+.ytProgressBarPlayheadProgressBarPlayheadDot { background: var(--lux-mint) !important; }
+.ytp-load-progress,
+.ytProgressBarLineProgressBarLoaded { background: rgba(255, 255, 255, 0.28) !important; }
+.badge-style-type-live-now,
+ytm-thumbnail-overlay-time-status-renderer[data-style="LIVE"],
+.ytBadgeShapeThumbnailLive,
+.badge-shape-wiz--thumbnail-live,
+.ytp-live-badge::before { background-color: var(--lux-lavender) !important; color: #000 !important; }
+.ytp-caption-segment {
+  background: rgba(0, 0, 0, 0.6) !important;
+  color: #f4f1fa !important;
+  padding: 1px 6px !important;
+}
