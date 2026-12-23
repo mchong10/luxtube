@@ -56,3 +56,42 @@ html.lux-mini #player-container-id video {
 /* No scroll bars */
 ::-webkit-scrollbar { display: none !important; }
 * { scrollbar-width: none !important; }
+
+/* No three-dot menus */
+ytm-bottom-sheet-renderer.media-item-menu,
+ytm-compact-video-renderer ytm-bottom-sheet-renderer,
+ytm-channel-featured-video-renderer ytm-bottom-sheet-renderer,
+.ytLockupMetadataViewModelMenuButton,
+.YtmCommentRendererMenu,
+yt-overflow-menu-button-view-model,
+.mobile-topbar-header-content > button.ytSpecButtonShapeNextHost,
+button[aria-label="Action menu"],
+button[aria-label="More actions"] { display: none !important; }
+
+/* Black until the video draws its first frame */
+video { background: #000; }
+
+/* While typing, the search box gets the whole bar */
+html.lux-searching header.mobile-topbar-header .mobile-topbar-header-content { flex: 0 0 auto !important; width: auto !important; }
+html.lux-searching header.mobile-topbar-header yt-searchbox {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0;
+}
+html.lux-searching :is(.ytSearchboxComponentInputWrapper, .ytSearchboxComponentInputContainer,
+    .ytSearchboxComponentInputBox, .ytSearchboxComponentSearchForm) {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0;
+  margin-right: 0 !important;
+}
+html.lux-searching input.ytSearchboxComponentInput { width: 100% !important; min-width: 0; }
+
+/* Removing past searches */
+.lux-forget { display: block; border: 0; background: none; color: #9b9ba6; font: inherit; padding: 8px 12px; cursor: pointer; }
+.lux-forget-one { margin-left: auto; font-size: 20px; line-height: 1; }
+.lux-forget-all { width: 100%; text-align: left; padding: 14px 8px; }

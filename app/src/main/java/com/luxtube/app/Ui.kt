@@ -9,11 +9,16 @@ import android.widget.TextView
 /** The one panel style used by every native view: dark, lightly rounded, no outlines. */
 object Ui {
     const val RADIUS = 8
+
+    /** The chosen accent. R.color.red stands for it wherever a colour is named. */
+    var accent: Int = 0xFFF38BA8.toInt()
+
+    fun color(context: Context, id: Int) = if (id == R.color.red) accent else context.getColor(id)
     private val face = Typeface.create("sans-serif", Typeface.NORMAL)
 
     fun panel(context: Context, fill: Int = R.color.surface) = GradientDrawable().apply {
         cornerRadius = context.dp(RADIUS).toFloat()
-        setColor(context.getColor(fill))
+        setColor(color(context, fill))
     }
 
     fun text(context: Context, value: CharSequence, size: Float = 14f, color: Int = R.color.text) =
@@ -21,7 +26,7 @@ object Ui {
             text = value
             textSize = size
             typeface = face
-            setTextColor(context.getColor(color))
+            setTextColor(color(context, color))
         }
 
     fun button(context: Context, value: CharSequence, onClick: (TextView) -> Unit) =

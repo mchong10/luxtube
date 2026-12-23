@@ -30,6 +30,7 @@ class NavPill(
         visibility = GONE
     }
     private var downY = 0f
+    private var current = Tab.HOME
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -68,7 +69,10 @@ class NavPill(
         return true
     }
 
+    fun repaint() = select(current)
+
     fun select(selected: Tab) {
+        current = selected
         tabs.forEach { (tab, view) ->
             val on = tab == selected
             view.imageTintList = ColorStateList.valueOf(context.getColor(if (on) R.color.oled else R.color.text))

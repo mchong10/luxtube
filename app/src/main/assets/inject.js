@@ -453,9 +453,124 @@
       var fill = getComputedStyle(shape).fill;
       if (!fill) return;
       shape.setAttribute('data-lux-c', '');
-      if (isRed(fill)) shape.style.setProperty('fill', '#f38ba8', 'important');
+      if (isRed(fill)) shape.style.setProperty('fill', CONFIG.accent, 'important');
+      if (isRed(fill)) shape.setAttribute('data-lux-c', 'red');
     });
   }
+
+  // Watched and played bars, whatever their classes are called.
+  function recolourBars() {
+    if (!CONFIG.theme) return;
+    document.querySelectorAll('[class*="rogress"]:not([data-lux-bar]), [class*="esume"]:not([data-lux-bar])').forEach(function (bar) {
+      var style = getComputedStyle(bar);
+      var image = style.backgroundImage.indexOf('gradient') >= 0 && isRed(style.backgroundImage);
+      if (!image && !isRed(style.backgroundColor)) return;
+      bar.setAttribute('data-lux-bar', '');
+      bar.style.setProperty('background', 'var(--lux-red)', 'important');
+    });
+  }
+  api.setAccent = function (hex) {
+    var sheet = document.getElementById('luxtube-theme');
+    CSS = CSS.split(CONFIG.accent).join(hex);
+    CONFIG.accent = hex;
+    if (sheet) sheet.textContent = CSS;
+    document.querySelectorAll('[data-lux-c="red"]').forEach(function (s) { s.style.setProperty('fill', hex, 'important'); });
+  };
+
+  /* ---------- Search: room to type, and past searches that can be removed ---------- */
+  var HIDDEN = 'lux-hidden-searches';
+  function hiddenSearches() {
+    try { return JSON.parse(localStorage.getItem(HIDDEN)) || []; } catch (e) { return []; }
+  }
+  function keepHidden(list) {
+    try { localStorage.setItem(HIDDEN, JSON.stringify(list.slice(-200))); } catch (e) { /* blocked */ }
+  }
+  function forget(queries) {
+    var list = hiddenSearches();
+    queries.forEach(function (q) {
+      if (list.indexOf(q) < 0) list.push(q);
+      // Delete it too, where YouTube keeps its own copy in the page's storage.
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (k !== HIDDEN && /search|sugg|history/i.test(k) && String(localStorage.getItem(k)).indexOf(q) >= 0) {
+            localStorage.removeItem(k);
+          }
+        });
+      } catch (e) { /* blocked */ }
+    });
+    keepHidden(list);
+    decorateSearch();
+  }
+  function queryOf(row) {
+    var el = row.querySelector('.ytSuggestionComponentLeftContainer') || row;
+    return el.textContent.replace(/\u00d7/g, '').trim().toLowerCase();
+  }
+  function forgetButton(kind, label, name, action) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lux-forget lux-forget-' + kind;
+    b.textContent = label;
+    b.setAttribute('aria-label', name);
+    b.luxAction = action;
+    return b;
+  }
+  // Registered first, so YouTube never sees a tap on these as choosing the suggestion.
+  ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var b = e.target && e.target.closest && e.target.closest('.lux-forget');
+      if (!b) return;
+      e.stopImmediatePropagation();
+      if (type === 'mousedown') e.preventDefault(); // the keyboard stays up
+      if (type === 'click') { e.preventDefault(); b.luxAction(); }
+    }, true);
+  });
+  function decorateSearch() {
+    var input = document.querySelector('input.ytSearchboxComponentInput');
+    var searching = !!input && input.getBoundingClientRect().width > 0;
+    var root = document.documentElement;
+    if (searching !== root.classList.contains('lux-searching')) root.classList.toggle('lux-searching', searching);
+    var box = document.querySelector('.ytSearchboxComponentSuggestionsContainer');
+    if (!box) return;
+    // With nothing typed, the suggestions are the past searches.
+    var past = searching && !input.value;
+    var hidden = hiddenSearches();
+    var shown = [];
+    box.querySelectorAll('.ytSuggestionComponentSuggestion').forEach(function (row) {
+      var q = queryOf(row);
+      var gone = past && hidden.indexOf(q) >= 0;
+      if (gone) {
+        row.style.setProperty('display', 'none', 'important');
+        row.setAttribute('data-lux-gone', '');
+      } else if (row.hasAttribute('data-lux-gone')) {
+        row.style.removeProperty('display');
+        row.removeAttribute('data-lux-gone');
+      }
+      var one = row.querySelector('.lux-forget-one');
+      if (!past || gone) { if (one) one.remove(); return; }
+      shown.push(q);
+      if (!one) row.appendChild(forgetButton('one', '\u00d7', 'Remove search', function () { forget([queryOf(row)]); }));
+    });
+    var all = box.querySelector('.lux-forget-all');
+    if (!shown.length) { if (all) all.remove(); return; }
+    if (!all) {
+      box.appendChild(forgetButton('all', 'Clear search history', 'Clear search history', function () {
+        forget(Array.prototype.map.call(box.querySelectorAll('.ytSuggestionComponentSuggestion'), queryOf));
+      }));
+    }
+  }
+  // Searching for something again brings it back.
+  var lastQuery = '';
+  function rememberSearch() {
+    var m = location.pathname === '/results' && /[?&]search_query=([^&]*)/.exec(location.search);
+    var q = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).trim().toLowerCase() : '';
+    if (q === lastQuery) return;
+    lastQuery = q;
+    var list = hiddenSearches();
+    if (q && list.indexOf(q) >= 0) keepHidden(list.filter(function (x) { return x !== q; }));
+  }
+  ['focusin', 'focusout', 'input'].forEach(function (type) {
+    document.addEventListener(type, function () { setTimeout(decorateSearch, 200); }, true);
+  });
 
   /* ---------- Feed filters, shown in a native panel ---------- */
   var BAR = 'ytm-feed-filter-chip-bar-renderer, ytm-browse ytm-chip-cloud-renderer, ytm-search ytm-chip-cloud-renderer';
@@ -535,6 +650,9 @@
     decorateCards();
     decorateOwner();
     recolour();
+    recolourBars();
+    rememberSearch();
+    decorateSearch();
     announceFilters();
   }
   function observe() {

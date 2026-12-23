@@ -164,5 +164,9 @@ class WebPane(context: Context, private val host: Host) {
             host.onEnterFullscreen(this@WebPane, view, callback)
 
         override fun onHideCustomView() = host.onLeaveFullscreen()
+
+        // Android's own placeholder is a grey play button; black blends into the player.
+        override fun getDefaultVideoPoster(): Bitmap =
+            Bitmap.createBitmap(16, 9, Bitmap.Config.RGB_565)
     }
 }

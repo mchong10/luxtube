@@ -41,7 +41,8 @@ html, html[dark], [dark] {
   color-scheme: dark;
 }
 
-*:not(html):not(body) { border-radius: 6px !important; }
+/* spinners are left round */
+*:not(html):not(body):not([class*="pinner"]):not([class*="pinner"] *) { border-radius: 6px !important; }
 /* no divider lines anywhere; spinners are drawn with borders, so they are left alone */
 *:not([class*="pinner"]) { border-color: transparent !important; }
 html.lux-wide #player-container-id, html.lux-mini *, :fullscreen, :fullscreen * { border-radius: 0 !important; }
@@ -54,7 +55,7 @@ ytm-mobile-topbar-renderer { box-shadow: none !important; }
 html:not(.lux-watch) header.mobile-topbar-header {
   background: var(--lux-panel) !important;
   height: 44px !important;
-  margin: 4px 12px 0 !important;
+  margin: 4px 6px 0 !important;
 }
 ytm-home-logo c3-icon, ytm-home-logo svg, #home-icon, .mobile-topbar-title { display: none !important; }
 ytm-home-logo { display: flex !important; align-items: center !important; height: 100% !important; }
@@ -67,8 +68,8 @@ button.mobile-topbar-header-endpoint {
 }
 button.mobile-topbar-header-endpoint::after {
   content: "";
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   background: var(--lux-red);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.8Q7 3.6 9 4.7L19 10.7Q21 12 19 13.3L9 19.3Q7 20.4 7 18.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
@@ -172,15 +173,17 @@ ytm-vertical-list-renderer { padding: 0 16px !important; box-sizing: border-box;
 }
 [data-lux-details] :is(h3, h4) { text-shadow: 0 1px 3px #000; }
 [data-lux-details] :is(.ytLockupMetadataViewModelMetadata, .YtmCompactMediaItemSubhead) { padding-right: 56px; }
-/* duration sits on the title rows, bottom right */
-[data-lux-card] :is(yt-thumbnail-bottom-overlay-view-model, .videoThumbnailGroupOverlayBottomLeftRightGroup, ytm-thumbnail-overlay-time-status-renderer) {
+/* duration sits on the title rows, bottom right; the watched bar stays on the very edge */
+[data-lux-card] :is(yt-thumbnail-bottom-overlay-view-model, .videoThumbnailGroupOverlayBottomLeftRightGroup) {
   top: auto !important;
-  bottom: 8px !important;
+  bottom: 0 !important;
   z-index: 3 !important;
 }
+[data-lux-card] .videoThumbnailGroupOverlayLeftRightGroup,
+[data-lux-card] yt-thumbnail-bottom-overlay-view-model > :not([class*="rogress"]) { margin-bottom: 8px !important; }
 
 /* ---------- Player ---------- */
-html.lux-watch:not(.lux-mini) #player-container-id { box-shadow: 0 10px 48px rgba(243, 139, 168, 0.16); }
+html.lux-watch:not(.lux-mini) #player-container-id { box-shadow: 0 10px 48px color-mix(in srgb, var(--lux-red) 16%, transparent); }
 .ytp-play-progress,
 .ytm-progress-bar-played,
 .progress-bar-played,
@@ -225,7 +228,7 @@ html.lux-wide ytm-watch [data-lux="related"] [data-lux-card] { margin: 0 0 20px 
 .ytVideoMetadataCarouselViewModelCarouselContainer { display: none !important; }
 yt-video-metadata-carousel-view-model:not(html):not(body) {
   display: block !important;
-  width: fit-content !important;
+  width: auto !important;
   height: auto !important;
   min-height: 0 !important;
   margin: 4px 16px 12px !important;

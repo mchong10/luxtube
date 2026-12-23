@@ -1,10 +1,12 @@
 package com.luxtube.app
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,7 +31,7 @@ class SettingsMenu(
         fun isSignedIn(): Boolean
         fun onSignIn()
         fun onSignOut()
-        fun onClearSearchHistory()
+        fun onAccent(accent: Accent)
     }
 
     private val column = LinearLayout(context).apply {
@@ -57,10 +59,11 @@ class SettingsMenu(
             if (signedIn) actions.onSignOut() else actions.onSignIn()
         }, spaced())
         column.addView(Ui.text(context, "Google may refuse sign-in inside apps.", 11f, R.color.text_dim), spaced())
+        section("Accent colour")
+        Accent.entries.chunked(7).forEach { column.addView(swatches(it), spaced()) }
         section("Features")
         Feature.entries.forEach { column.addView(toggle(it), spaced()) }
         section("Data")
-        column.addView(Ui.button(context, "Clear search history") { actions.onClearSearchHistory() }, spaced())
         Clear.entries.forEach { column.addView(clearButton(it), spaced()) }
         section("Troubleshooting")
         column.addView(Ui.button(context, "Share layout report") { actions.onShareLayoutReport() }, spaced())
@@ -70,6 +73,32 @@ class SettingsMenu(
 
     private fun section(title: String) {
         column.addView(Ui.text(context, title, 12f, R.color.text_dim), spaced(context.dp(20)))
+    }
+
+    private fun swatches(row: List<Accent>) = LinearLayout(context).apply {
+        row.forEach { accent ->
+            val chosen = settings.accent == accent
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent.color)
+                    if (chosen) setStroke(context.dp(3), context.getColor(R.color.text))
+                }
+            }
+            val cell = FrameLayout(context).apply {
+                contentDescription = accent.name.lowercase() + if (chosen) ", selected" else ""
+                addView(dot, FrameLayout.LayoutParams(context.dp(30), context.dp(30), Gravity.CENTER))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val y = scrollY
+                    actions.onAccent(accent)
+                    open()
+                    scrollTo(0, y)
+                }
+            }
+            addView(cell, LinearLayout.LayoutParams(0, context.dp(44), 1f))
+        }
     }
 
     private fun toggle(feature: Feature): View {

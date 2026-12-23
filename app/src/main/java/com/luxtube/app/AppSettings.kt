@@ -19,6 +19,15 @@ enum class Feature(val key: String, val title: String, val hint: String, val def
     HIDE_LIVE_CHAT("hideLiveChat", "Hide live chat", "Chat on streams and premieres", false),
 }
 
+/** Catppuccin Mocha. */
+enum class Accent(val hex: String) {
+    ROSEWATER("#f5e0dc"), FLAMINGO("#f2cdcd"), PINK("#f5c2e7"), MAUVE("#cba6f7"), RED("#f38ba8"),
+    MAROON("#eba0ac"), PEACH("#fab387"), YELLOW("#f9e2af"), GREEN("#a6e3a1"), TEAL("#94e2d5"),
+    SKY("#89dceb"), SAPPHIRE("#74c7ec"), BLUE("#89b4fa"), LAVENDER("#b4befe");
+
+    val color: Int get() = android.graphics.Color.parseColor(hex)
+}
+
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -26,6 +35,10 @@ class AppSettings(context: Context) {
     operator fun get(feature: Feature) = prefs.getBoolean(feature.key, feature.default)
 
     operator fun set(feature: Feature, on: Boolean) = prefs.edit().putBoolean(feature.key, on).apply()
+
+    var accent: Accent
+        get() = Accent.entries.firstOrNull { it.name == prefs.getString("accent", null) } ?: Accent.RED
+        set(value) = prefs.edit().putString("accent", value.name).apply()
 
     fun snapshot(): Set<Feature> = Feature.entries.filter { this[it] }.toSet()
 }

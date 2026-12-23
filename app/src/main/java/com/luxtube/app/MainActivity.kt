@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -28,7 +29,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -99,6 +99,7 @@ class MainActivity :
     private var navPutAway = false
     private var navScrolledAway = false
     private var inPip = false
+    private var moving = false
     private var serviceRunning = false
     private var videoRatio = Rational(16, 9)
 
@@ -131,6 +132,7 @@ class MainActivity :
         audio = getSystemService(AudioManager::class.java)
         scripts = PageScripts(this)
         settings = AppSettings(this)
+        Ui.accent = settings.accent.color
         watchHistory = WatchHistory(this)
         // YouTube's service worker makes requests that bypass the WebViewClient.
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
@@ -218,6 +220,7 @@ class MainActivity :
 
         splash = ImageView(this).apply {
             setImageResource(R.drawable.ic_launcher_foreground)
+            setColorFilter(Ui.accent)
             scaleType = ImageView.ScaleType.CENTER
             setBackgroundColor(getColor(R.color.oled))
         }
@@ -265,6 +268,7 @@ class MainActivity :
 
     /** Puts every layer where the current state says it belongs. */
     private fun arrange() {
+        if (moving) return
         val small = mini
         active.view.visibility = if (inPip && small != null) View.INVISIBLE else View.VISIBLE
         spare?.view?.visibility = View.GONE
@@ -367,6 +371,46 @@ class MainActivity :
 
     // --- Mini player ---
 
+    /**
+     * Where the shrunken page must be drawn so that its video sits where the watch page had it:
+     * scale, and vertical offset from its resting place at the bottom.
+     */
+    private fun fullPosition(): Pair<Float, Float>? {
+        val width = content.width - content.paddingLeft - content.paddingRight
+        val height = content.height - content.paddingTop - content.paddingBottom
+        if (width <= 0 || height <= 0) return null
+        val widthDp = width / resources.displayMetrics.density
+        val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && widthDp >= 700
+        val videoWidth = if (wide) width - maxOf(dp(280), (width * 0.36f).toInt()) else width
+        val scale = videoWidth.toFloat() / width
+        val bottom = dp(48) + videoWidth * 9f / 16f
+        return scale to bottom - (height - dp(MINI_BOTTOM))
+    }
+
+    private fun slideIntoCorner(view: View) {
+        val from = fullPosition() ?: return
+        val scale = view.scaleX
+        val x = view.translationX
+        val y = view.translationY
+        moving = true
+        view.scaleX = from.first
+        view.scaleY = from.first
+        view.translationX = 0f
+        view.translationY = from.second
+        listOf(miniBar, miniBacking).forEach {
+            it.alpha = 0f
+            it.animate().alpha(1f).setStartDelay(SETTLE_MS).setDuration(MOVE_MS).start()
+        }
+        // A short wait lets the page rearrange itself around the video first.
+        view.animate().scaleX(scale).scaleY(scale).translationX(x).translationY(y)
+            .setStartDelay(SETTLE_MS).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
+            .withEndAction {
+                moving = false
+                arrange()
+            }
+            .start()
+    }
+
     private fun canMinimise(): Boolean =
         settings[Feature.MINI] && mini == null && active.path == "/watch" && PlaybackHub.track.videoId.isNotEmpty()
 
@@ -391,10 +435,30 @@ class MainActivity :
         nav.showFilters(false)
         navScrolledAway = false
         arrange()
+        slideIntoCorner(playing.view)
         updatePip()
     }
 
     private fun expand() {
+        if (moving) return
+        val playing = mini ?: return
+        val to = fullPosition()
+        if (to == null || overlay != null) return finishExpand()
+        moving = true
+        miniBar.animate().alpha(0f).setStartDelay(0).setDuration(MOVE_MS).start()
+        miniBacking.animate().alpha(0f).setStartDelay(0).setDuration(MOVE_MS).start()
+        playing.view.animate().scaleX(to.first).scaleY(to.first).translationX(0f).translationY(to.second)
+            .setStartDelay(0).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
+            .withEndAction {
+                moving = false
+                miniBar.alpha = 1f
+                miniBacking.alpha = 1f
+                finishExpand()
+            }
+            .start()
+    }
+
+    private fun finishExpand() {
         // Leaving Settings can itself close the mini player, so switch tabs first.
         showTab(NavPill.Tab.HOME, navigate = false)
         val playing = mini ?: return
@@ -409,6 +473,14 @@ class MainActivity :
 
     private fun closeMini() {
         val playing = mini ?: return
+        if (moving) {
+            playing.view.animate().withEndAction(null).cancel()
+            miniBar.animate().cancel()
+            miniBacking.animate().cancel()
+            miniBar.alpha = 1f
+            miniBacking.alpha = 1f
+            moving = false
+        }
         mini = null
         spare = playing
         playing.call("setCompact(false)")
@@ -635,6 +707,12 @@ class MainActivity :
 
     private fun onPipChanged(info: PictureInPictureModeChangedInfo) {
         inPip = info.isInPictureInPictureMode
+        if (moving) {
+            mini?.view?.animate()?.withEndAction(null)?.cancel()
+            miniBar.alpha = 1f
+            miniBacking.alpha = 1f
+            moving = false
+        }
         if (fullscreenView == null) player.call("setCompact(${inPip || mini != null})")
         ViewCompat.requestApplyInsets(content)
         arrange()
@@ -723,7 +801,7 @@ class MainActivity :
         val background = settings[Feature.BACKGROUND]
         fullscreenLayer.swipesEnabled = settings[Feature.GESTURES]
         if (!background) stopPlaybackService()
-        script = scripts.build(settings.snapshot(), signedIn)
+        script = scripts.build(settings.snapshot(), signedIn, settings.accent)
         panes.forEach {
             it.view.keepAlive = background
             it.setScript(script)
@@ -870,20 +948,16 @@ class MainActivity :
         }
     }
 
-    override fun onClearSearchHistory() {
-        closeMini()
-        // Signed out, YouTube remembers searches in site data and against its visitor cookies.
-        val cookies = CookieManager.getInstance()
-        listOf("VISITOR_INFO1_LIVE", "VISITOR_PRIVACY_METADATA", "YSC").forEach {
-            cookies.setCookie(HOME, "$it=; Max-Age=0; Domain=.youtube.com; Path=/; Secure")
+    override fun onAccent(accent: Accent) {
+        settings.accent = accent
+        Ui.accent = accent.color
+        script = scripts.build(settings.snapshot(), signedIn, accent)
+        panes.forEach {
+            it.setScript(script)
+            it.call("setAccent('${accent.hex}')")
         }
-        cookies.flush()
-        active.call("clearSiteData()")
-        Toast.makeText(this, "Search history cleared", Toast.LENGTH_SHORT).show()
-        active.view.postDelayed({
-            showTab(NavPill.Tab.HOME, navigate = false)
-            active.startAt(HOME)
-        }, 500)
+        nav.repaint()
+        (splash as ImageView).setColorFilter(accent.color)
     }
 
     // --- Account ---
@@ -923,6 +997,8 @@ class MainActivity :
         const val SIGN_IN =
             "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"
         const val SPLASH_LIMIT_MS = 6000L
+        const val SETTLE_MS = 80L
+        const val MOVE_MS = 240L
 
         /** Height in dp kept below the mini player for the navigation bar. */
         const val MINI_BOTTOM = 72

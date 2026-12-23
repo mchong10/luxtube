@@ -132,7 +132,7 @@ class HistoryView(
             isFocusable = false // the card itself stays tappable
         }
         val progress = View(context).apply {
-            setBackgroundColor(context.getColor(R.color.red))
+            setBackgroundColor(Ui.accent)
             pivotX = 0f
         }
 
@@ -180,6 +180,7 @@ class HistoryView(
             val stopped = if (item.unfinished) "Stopped at ${DateUtils.formatElapsedTime(item.positionSec)}" else ""
             card.detail.text = listOf(stopped, item.channel, ago.toString()).filter { it.isNotEmpty() }.joinToString(" · ")
             card.progress.visibility = if (item.unfinished) View.VISIBLE else View.GONE
+            card.progress.setBackgroundColor(Ui.accent)
             card.progress.scaleX = if (item.durationSec > 0) item.positionSec.toFloat() / item.durationSec else 0f
             card.remove.setOnClickListener {
                 history.remove(item.id)
