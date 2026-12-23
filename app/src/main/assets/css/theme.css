@@ -42,9 +42,9 @@ html, html[dark], [dark] {
 }
 
 /* spinners are left round */
-*:not(html):not(body):not([class*="pinner"]):not([class*="pinner"] *) { border-radius: 6px !important; }
+*:not(html):not(body):not([class*="pinner"]):not([class*="pinner"] *):not(.lux-pull):not(.lux-pull *) { border-radius: 6px !important; }
 /* no divider lines anywhere; spinners are drawn with borders, so they are left alone */
-*:not([class*="pinner"]) { border-color: transparent !important; }
+*:not([class*="pinner"]):not(.lux-pull i) { border-color: transparent !important; }
 html.lux-wide #player-container-id, html.lux-mini *, :fullscreen, :fullscreen * { border-radius: 0 !important; }
 html, body, ytm-app, ytm-browse, ytm-watch, ytm-search { background-color: #000 !important; }
 hr, ytm-chip-divider-renderer { display: none !important; }
@@ -74,14 +74,11 @@ button.mobile-topbar-header-endpoint::after {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.8Q7 3.6 9 4.7L19 10.7Q21 12 19 13.3L9 19.3Q7 20.4 7 18.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .mobile-topbar-header-content.non-search-mode {
-  display: flex !important;
   flex: 1 1 auto !important;
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
 }
-/* while searching, the box takes the whole bar */
-header.mobile-topbar-header:not(:has(.non-search-mode)) yt-searchbox { display: block !important; flex: 1 1 auto !important; min-width: 0; }
 .ytSearchboxComponentSearchButton, .ytSearchboxComponentVoiceSearchWrapper button { background: transparent !important; }
 
 /* ---------- One panel style everywhere ---------- */
@@ -260,3 +257,22 @@ like-button-view-model[data-lux-likes]::after {
   font-size: 12px;
   color: var(--lux-text);
 }
+
+/* ---------- Search suggestions ---------- */
+.ytSearchboxComponentSuggestionsContainer {
+  background: #000 !important;
+  box-shadow: none !important;
+  padding: 8px 6px !important;
+  box-sizing: border-box;
+}
+.ytSuggestionComponentSuggestion {
+  box-sizing: border-box;
+  align-items: center;
+  min-height: 48px;
+  margin: 0 0 6px !important;
+  padding-left: 14px !important;
+  background: var(--lux-panel) !important;
+}
+.ytSuggestionComponentSuggestion * { color: var(--lux-text) !important; background-color: transparent !important; }
+.ytSuggestionComponentSuggestion .ytSuggestionComponentBold { color: var(--lux-red) !important; }
+.ytSuggestionComponentSuggestion .lux-forget { color: var(--lux-subtext) !important; }

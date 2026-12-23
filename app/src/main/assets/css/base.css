@@ -71,10 +71,10 @@ button[aria-label="More actions"] { display: none !important; }
 /* Black until the video draws its first frame */
 video { background: #000; }
 
-/* While typing, the search box gets the whole bar */
+/* While typing, the search box gets the whole bar. Only sizes are changed here: YouTube alone
+   decides what is visible, otherwise the box stays open after leaving search. */
 html.lux-searching header.mobile-topbar-header .mobile-topbar-header-content { flex: 0 0 auto !important; width: auto !important; }
 html.lux-searching header.mobile-topbar-header yt-searchbox {
-  display: flex !important;
   flex: 1 1 0 !important;
   width: auto !important;
   max-width: none !important;
@@ -82,16 +82,30 @@ html.lux-searching header.mobile-topbar-header yt-searchbox {
 }
 html.lux-searching :is(.ytSearchboxComponentInputWrapper, .ytSearchboxComponentInputContainer,
     .ytSearchboxComponentInputBox, .ytSearchboxComponentSearchForm) {
-  display: flex !important;
   flex: 1 1 0 !important;
-  width: auto !important;
+  width: 100% !important;
   max-width: none !important;
   min-width: 0;
   margin-right: 0 !important;
 }
-html.lux-searching input.ytSearchboxComponentInput { width: 100% !important; min-width: 0; }
+html.lux-searching input.ytSearchboxComponentInput { width: 100% !important; min-width: 0; box-sizing: border-box; }
 
 /* Removing past searches */
 .lux-forget { display: block; border: 0; background: none; color: #9b9ba6; font: inherit; padding: 8px 12px; cursor: pointer; }
 .lux-forget-one { margin-left: auto; font-size: 20px; line-height: 1; }
 .lux-forget-all { width: 100%; text-align: left; padding: 14px 8px; }
+
+/* Pull to reload */
+.lux-pull {
+  position: fixed; top: 16px; left: 50%; z-index: 2147483646;
+  width: 40px; height: 40px; border-radius: 50% !important;
+  display: flex; align-items: center; justify-content: center;
+  background: #1b1b21; pointer-events: none;
+}
+.lux-pull i {
+  width: 18px; height: 18px; box-sizing: border-box; border-radius: 50% !important;
+  border: 3px solid #9b9ba6; border-top-color: transparent !important;
+}
+.lux-pull.lux-ready i, .lux-pull.lux-loading i { border-color: var(--lux-red, #f38ba8) !important; border-top-color: transparent !important; }
+.lux-pull.lux-loading i { animation: lux-spin 0.7s linear infinite; }
+@keyframes lux-spin { to { transform: rotate(360deg); } }

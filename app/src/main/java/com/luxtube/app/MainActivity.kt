@@ -320,14 +320,63 @@ class MainActivity :
         }
     }
 
-    /** Only a swipe that begins on the video (or the bar above it) puts it in the mini player. */
-    override fun onSwipeDown(pane: WebPane, startY: Float) {
-        if (pane !== active || fullscreenView != null || !canMinimise()) return
+    // Swiping down from the video carries it to the corner under the finger.
+
+    override fun canDrag(pane: WebPane, startY: Float): Boolean {
+        if (pane !== active || moving || fullscreenView != null || overlay != null || !canMinimise()) return false
         val density = resources.displayMetrics.density
         val width = pane.view.width / density
         val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && width >= 700
         val videoWidth = if (wide) width - maxOf(280f, width * 0.36f) else width
-        if (startY / density <= 48 + videoWidth * 9 / 16) minimise()
+        return startY / density <= 48 + videoWidth * 9 / 16
+    }
+
+    override fun onDragStart() {
+        // Swap the pages straight away, then hold the video where it was.
+        minimise(slide = false)
+        moving = true
+        onDrag(0f)
+    }
+
+    override fun onDrag(distance: Float) {
+        val view = mini?.view ?: return
+        val full = fullPosition() ?: return
+        val width = content.width - content.paddingLeft - content.paddingRight
+        val small = dp(MiniBar.VIDEO_WIDTH).toFloat() / width
+        val done = dragProgress(distance)
+        fun between(from: Float, to: Float) = from + (to - from) * done
+        view.scaleX = between(full.first, small)
+        view.scaleY = view.scaleX
+        view.translationX = between(0f, dp(8).toFloat())
+        view.translationY = between(full.second, miniDrop())
+        miniBar.alpha = done
+        miniBacking.alpha = done
+    }
+
+    private fun dragProgress(distance: Float): Float {
+        val travel = miniDrop() - (fullPosition()?.second ?: return 0f)
+        return if (travel > 0) (distance / travel).coerceIn(0f, 1f) else 1f
+    }
+
+    override fun onDragEnd(distance: Float, speed: Float, cancelled: Boolean) {
+        val view = mini?.view ?: return
+        val fling = dp(500)
+        val keep = !cancelled && speed > -fling && (speed > fling || dragProgress(distance) > 0.35f)
+        if (!keep) {
+            moving = false
+            expand()
+            return
+        }
+        val width = content.width - content.paddingLeft - content.paddingRight
+        val small = dp(MiniBar.VIDEO_WIDTH).toFloat() / width
+        listOf(miniBar, miniBacking).forEach { it.animate().alpha(1f).setStartDelay(0).setDuration(MOVE_MS).start() }
+        view.animate().scaleX(small).scaleY(small).translationX(dp(8).toFloat()).translationY(miniDrop())
+            .setStartDelay(0).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
+            .withEndAction {
+                moving = false
+                arrange()
+            }
+            .start()
     }
 
     private fun place(view: View, shrunk: Boolean) {
@@ -414,7 +463,7 @@ class MainActivity :
     private fun canMinimise(): Boolean =
         settings[Feature.MINI] && mini == null && active.path == "/watch" && PlaybackHub.track.videoId.isNotEmpty()
 
-    private fun minimise() {
+    private fun minimise(slide: Boolean = true) {
         val playing = active
         val browser = spare ?: WebPane(this, this).also {
             it.view.keepAlive = settings[Feature.BACKGROUND]
@@ -435,7 +484,7 @@ class MainActivity :
         nav.showFilters(false)
         navScrolledAway = false
         arrange()
-        slideIntoCorner(playing.view)
+        if (slide) slideIntoCorner(playing.view)
         updatePip()
     }
 

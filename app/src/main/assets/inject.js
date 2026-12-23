@@ -358,6 +358,10 @@
     if (on !== root.classList.contains('lux-wide')) {
       root.classList.toggle('lux-wide', on);
     }
+    // An open panel can mark everything behind it as untouchable.
+    for (var el = on ? related : null; el; el = el.parentElement) {
+      if (el.inert) el.inert = false;
+    }
     fitPlayer(height);
     if (on) dockPanels(headerBottom + height, window.innerWidth - side); else dockPanels(0, 0);
     if (height !== lastHeight) {
@@ -436,11 +440,64 @@
     if (app) app.style.setProperty('padding-bottom', px + 'px', 'important');
   };
 
-  // YouTube's drag-to-dismiss would otherwise swallow scrolling in a docked panel.
+  // YouTube's drag-to-dismiss and scroll locking would otherwise swallow scrolling in a docked
+  // panel, and in the suggestions beside it.
   window.addEventListener('touchmove', function (e) {
     if (document.documentElement.classList.contains('lux-wide') && e.target.closest &&
-        e.target.closest('.engagement-panel-content-wrapper')) e.stopImmediatePropagation();
+        e.target.closest('.engagement-panel-content-wrapper, [data-lux="related"]')) e.stopImmediatePropagation();
   }, { capture: true, passive: true });
+
+  /* ---------- Pull down to reload a feed ---------- */
+  var PULL = 130; // how far the finger travels before letting go reloads
+  var pullFrom = null, pulled = 0, spinner = null;
+  function canPull(target) {
+    var path = location.pathname;
+    return (path === '/' || path === '/feed/subscriptions') && window.scrollY <= 0 &&
+      !document.documentElement.classList.contains('lux-searching') &&
+      !(target.closest && target.closest('yt-searchbox, header, .lux-forget'));
+  }
+  function drawPull() {
+    if (!spinner) {
+      spinner = document.createElement('div');
+      spinner.className = 'lux-pull';
+      spinner.appendChild(document.createElement('i'));
+    }
+    if (!spinner.parentNode) document.body.appendChild(spinner);
+    var far = Math.min(pulled, PULL * 1.3);
+    spinner.style.transform = 'translate(-50%, ' + Math.round(far * 0.6) + 'px)';
+    spinner.style.opacity = Math.min(1, far / PULL);
+    spinner.firstChild.style.transform = 'rotate(' + Math.round(far * 2.4) + 'deg)';
+    spinner.classList.toggle('lux-ready', pulled >= PULL);
+  }
+  function endPull(reload) {
+    var go = reload && pullFrom && pulled >= PULL;
+    pullFrom = null;
+    pulled = 0;
+    if (!spinner) return;
+    if (go) {
+      spinner.classList.add('lux-loading');
+      location.reload();
+    } else {
+      spinner.remove();
+    }
+  }
+  document.addEventListener('touchstart', function (e) {
+    var t = e.touches[0];
+    pullFrom = e.touches.length === 1 && canPull(e.target) ? { x: t.clientX, y: t.clientY } : null;
+    pulled = 0;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!pullFrom) return;
+    var t = e.touches[0];
+    var dy = t.clientY - pullFrom.y;
+    if (e.touches.length > 1 || window.scrollY > 0 || (!pulled && Math.abs(t.clientX - pullFrom.x) > Math.abs(dy))) {
+      return endPull(false);
+    }
+    pulled = Math.max(0, dy);
+    if (pulled > 12) drawPull();
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', function () { endPull(true); }, { capture: true, passive: true });
+  document.addEventListener('touchcancel', function () { endPull(false); }, { capture: true, passive: true });
 
   /* ---------- Red icons that ignore the CSS variables ---------- */
   function isRed(colour) {
@@ -526,7 +583,11 @@
   });
   function decorateSearch() {
     var input = document.querySelector('input.ytSearchboxComponentInput');
-    var searching = !!input && input.getBoundingClientRect().width > 0;
+    // Focus, open suggestions or a results page: none of these depend on our own styling.
+    var list = document.querySelector('.ytSearchboxComponentSuggestionsContainer');
+    var searching = !!input && input.getBoundingClientRect().width > 0 &&
+      (document.activeElement === input || location.pathname === '/results' ||
+       (!!list && list.getBoundingClientRect().height > 0));
     var root = document.documentElement;
     if (searching !== root.classList.contains('lux-searching')) root.classList.toggle('lux-searching', searching);
     var box = document.querySelector('.ytSearchboxComponentSuggestionsContainer');
@@ -558,6 +619,7 @@
       }));
     }
   }
+  document.addEventListener('click', function () { setTimeout(decorateSearch, 350); }, true);
   // Searching for something again brings it back.
   var lastQuery = '';
   function rememberSearch() {

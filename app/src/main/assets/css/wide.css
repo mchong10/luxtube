@@ -33,9 +33,11 @@ html.lux-wide [data-lux="related"] {
   overflow-y: auto !important;
   overscroll-behavior: contain;
   background: #000 !important;
-  padding: 8px 12px 96px 4px !important;
+  padding: 8px 12px 96px 20px !important;
   box-sizing: border-box;
-  z-index: 3;
+  z-index: 6;
+  pointer-events: auto !important;
+  touch-action: pan-y !important;
 }
 
 /* Unfolded home and search: two columns. Shelves and messages still span the full width. */
