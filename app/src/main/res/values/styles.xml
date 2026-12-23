@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A dark (non-light) theme makes WebView report prefers-color-scheme: dark. -->
+    <style name="Theme.LuxTube" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/oled</item>
+        <item name="android:colorAccent">@color/lavender</item>
+        <item name="android:statusBarColor">@color/oled</item>
+        <item name="android:navigationBarColor">@color/oled</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
