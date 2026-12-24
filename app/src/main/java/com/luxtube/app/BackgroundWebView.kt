@@ -58,9 +58,10 @@ class BackgroundWebView(context: Context) : WebView(context) {
                 }
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                val slop = 16 * resources.displayMetrics.density
-                if (watching && abs(dx) > slop && abs(dx) > dy) watching = false
-                if (watching && dy > slop && dy > 1.5f * abs(dx)) {
+                val slop = 48 * resources.displayMetrics.density
+                // Heading sideways or upwards first means this is a seek or a scroll.
+                if (watching && (abs(dx) > slop / 2 && abs(dx) > dy || dy < -slop / 4)) watching = false
+                if (watching && dy > slop && dy > 2 * abs(dx)) {
                     dragging = true
                     startRawY = event.rawY
                     lastRawY = event.rawY

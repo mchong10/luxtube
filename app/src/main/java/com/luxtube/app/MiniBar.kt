@@ -7,7 +7,7 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-/** Title and buttons beside the shrunken video. The video itself is drawn over the left edge. */
+/** Title and buttons beside the shrunken video, which has its own space to the left. */
 class MiniBar(context: Context, onExpand: () -> Unit, onToggle: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {
     private val title = Ui.text(context, "", 13f).apply {
         maxLines = 1
@@ -29,7 +29,7 @@ class MiniBar(context: Context, onExpand: () -> Unit, onToggle: () -> Unit, onCl
             addView(title)
             addView(channel)
         }
-        addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(VIDEO_WIDTH + 12) })
+        addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(12) })
         addView(toggle, LayoutParams(context.dp(48), context.dp(48)))
         addView(button("Close", R.drawable.ic_close, onClose), LayoutParams(context.dp(48), context.dp(48)))
     }

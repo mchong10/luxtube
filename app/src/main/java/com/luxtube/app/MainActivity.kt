@@ -188,7 +188,8 @@ class MainActivity :
         add(miniBacking, 7, MATCH_PARENT, dp(MINI_BOTTOM + MiniBar.HEIGHT + 8), Gravity.BOTTOM)
 
         miniBar = MiniBar(this, ::expand, { if (PlaybackHub.track.playing) pause() else play() }, ::closeMini)
-        add(miniBar, 8, MATCH_PARENT, dp(MiniBar.HEIGHT), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(MINI_BOTTOM)) }
+        add(miniBar, 8, MATCH_PARENT, dp(MiniBar.HEIGHT), Gravity.BOTTOM)
+            .apply { setMargins(dp(8 + MiniBar.VIDEO_WIDTH), 0, dp(8), dp(MINI_BOTTOM)) }
         swipeAway(miniBar)
         // The shrunken page sits at elevation 9; this catches taps meant for it.
         miniTouch = View(this).apply { setOnClickListener { expand() } }
@@ -323,12 +324,15 @@ class MainActivity :
     // Swiping down from the video carries it to the corner under the finger.
 
     override fun canDrag(pane: WebPane, startY: Float): Boolean {
+        // A scrolled page is being read, not put away.
         if (pane !== active || moving || fullscreenView != null || overlay != null || !canMinimise()) return false
+        if (pane.view.scrollY > 0) return false
         val density = resources.displayMetrics.density
         val width = pane.view.width / density
         val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && width >= 700
         val videoWidth = if (wide) width - maxOf(280f, width * 0.36f) else width
-        return startY / density <= 48 + videoWidth * 9 / 16
+        // Only the video itself, not the bar above it or anything below.
+        return startY / density in 48f..(48 + videoWidth * 9 / 16)
     }
 
     override fun onDragStart() {
@@ -338,66 +342,91 @@ class MainActivity :
         onDrag(0f)
     }
 
+    /** Scale and offset of the shrunken page, which is laid out from the top left of the screen. */
+    private data class Pose(val scale: Float, val x: Float, val y: Float)
+
+    private val contentWidth get() = content.width - content.paddingLeft - content.paddingRight
+    private val contentHeight get() = content.height - content.paddingTop - content.paddingBottom
+
+    /** The video in the mini player's slot. */
+    private fun cornerPose() = Pose(
+        dp(MiniBar.VIDEO_WIDTH).toFloat() / contentWidth,
+        dp(8).toFloat(),
+        contentHeight - dp(MINI_BOTTOM + MiniBar.HEIGHT) + miniDrop(),
+    )
+
+    /** The video where the watch page has it. */
+    private fun fullPose(): Pose {
+        val width = contentWidth
+        val widthDp = width / resources.displayMetrics.density
+        val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && widthDp >= 700
+        val videoWidth = if (wide) width - maxOf(dp(280), (width * 0.36f).toInt()) else width
+        return Pose(videoWidth.toFloat() / width, 0f, dp(48).toFloat())
+    }
+
+    private fun apply(view: View, pose: Pose) {
+        view.scaleX = pose.scale
+        view.scaleY = pose.scale
+        view.translationX = pose.x
+        view.translationY = pose.y
+    }
+
+    private fun animate(view: View, pose: Pose, delay: Long = 0, then: () -> Unit) {
+        view.animate().scaleX(pose.scale).scaleY(pose.scale).translationX(pose.x).translationY(pose.y)
+            .setStartDelay(delay).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.4f))
+            .withEndAction(then)
+            .start()
+    }
+
     override fun onDrag(distance: Float) {
         val view = mini?.view ?: return
-        val full = fullPosition() ?: return
-        val width = content.width - content.paddingLeft - content.paddingRight
-        val small = dp(MiniBar.VIDEO_WIDTH).toFloat() / width
+        if (contentWidth <= 0) return
+        val from = fullPose()
+        val to = cornerPose()
         val done = dragProgress(distance)
-        fun between(from: Float, to: Float) = from + (to - from) * done
-        view.scaleX = between(full.first, small)
-        view.scaleY = view.scaleX
-        view.translationX = between(0f, dp(8).toFloat())
-        view.translationY = between(full.second, miniDrop())
+        fun between(a: Float, b: Float) = a + (b - a) * done
+        apply(view, Pose(between(from.scale, to.scale), between(from.x, to.x), between(from.y, to.y)))
         miniBar.alpha = done
         miniBacking.alpha = done
     }
 
     private fun dragProgress(distance: Float): Float {
-        val travel = miniDrop() - (fullPosition()?.second ?: return 0f)
+        val travel = cornerPose().y - fullPose().y
         return if (travel > 0) (distance / travel).coerceIn(0f, 1f) else 1f
     }
 
     override fun onDragEnd(distance: Float, speed: Float, cancelled: Boolean) {
         val view = mini?.view ?: return
-        val fling = dp(500)
-        val keep = !cancelled && speed > -fling && (speed > fling || dragProgress(distance) > 0.35f)
+        val done = dragProgress(distance)
+        // Halfway down, or a hard flick that has already gone some distance.
+        val flicked = speed > dp(1200) && done > 0.15f
+        val keep = !cancelled && speed > -dp(400) && (flicked || done > 0.5f)
         if (!keep) {
             moving = false
             expand()
             return
         }
-        val width = content.width - content.paddingLeft - content.paddingRight
-        val small = dp(MiniBar.VIDEO_WIDTH).toFloat() / width
         listOf(miniBar, miniBacking).forEach { it.animate().alpha(1f).setStartDelay(0).setDuration(MOVE_MS).start() }
-        view.animate().scaleX(small).scaleY(small).translationX(dp(8).toFloat()).translationY(miniDrop())
-            .setStartDelay(0).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
-            .withEndAction {
-                moving = false
-                arrange()
-            }
-            .start()
+        animate(view, cornerPose()) {
+            moving = false
+            arrange()
+        }
     }
 
+    /**
+     * The shrunken page keeps its full width, so the player never re-flows; it is only scaled.
+     * It hangs from the top left, which leaves its position independent of its own height.
+     */
     private fun place(view: View, shrunk: Boolean) {
-        val width = content.width - content.paddingLeft - content.paddingRight
         val params = view.layoutParams as FrameLayout.LayoutParams
-        val height = if (shrunk && width > 0) width * 9 / 16 else MATCH_PARENT
-        val gravity = if (shrunk) Gravity.BOTTOM or Gravity.START else Gravity.NO_GRAVITY
-        if (params.height != height || params.gravity != gravity) {
+        val height = if (shrunk && contentWidth > 0) contentWidth * 9 / 16 else MATCH_PARENT
+        if (params.height != height) {
             params.height = height
-            params.gravity = gravity
-            params.bottomMargin = if (shrunk) dp(MINI_BOTTOM) else 0
             view.layoutParams = params
         }
-        // Scaling rather than resizing keeps the page at full width, so the player never re-flows.
-        val scale = if (shrunk && width > 0) dp(MiniBar.VIDEO_WIDTH).toFloat() / width else 1f
         view.pivotX = 0f
-        view.pivotY = if (shrunk) width * 9f / 16f else 0f
-        view.scaleX = scale
-        view.scaleY = scale
-        view.translationX = if (shrunk) dp(8).toFloat() else 0f
-        view.translationY = if (shrunk) miniDrop() else 0f
+        view.pivotY = 0f
+        apply(view, if (shrunk && contentWidth > 0) cornerPose() else Pose(1f, 0f, 0f))
         view.elevation = if (shrunk) dp(9).toFloat() else 0f
         view.outlineProvider = null
     }
@@ -420,44 +449,19 @@ class MainActivity :
 
     // --- Mini player ---
 
-    /**
-     * Where the shrunken page must be drawn so that its video sits where the watch page had it:
-     * scale, and vertical offset from its resting place at the bottom.
-     */
-    private fun fullPosition(): Pair<Float, Float>? {
-        val width = content.width - content.paddingLeft - content.paddingRight
-        val height = content.height - content.paddingTop - content.paddingBottom
-        if (width <= 0 || height <= 0) return null
-        val widthDp = width / resources.displayMetrics.density
-        val wide = settings[Feature.WIDE] && !settings[Feature.HIDE_RELATED] && widthDp >= 700
-        val videoWidth = if (wide) width - maxOf(dp(280), (width * 0.36f).toInt()) else width
-        val scale = videoWidth.toFloat() / width
-        val bottom = dp(48) + videoWidth * 9f / 16f
-        return scale to bottom - (height - dp(MINI_BOTTOM))
-    }
-
     private fun slideIntoCorner(view: View) {
-        val from = fullPosition() ?: return
-        val scale = view.scaleX
-        val x = view.translationX
-        val y = view.translationY
+        if (contentWidth <= 0) return
         moving = true
-        view.scaleX = from.first
-        view.scaleY = from.first
-        view.translationX = 0f
-        view.translationY = from.second
+        apply(view, fullPose())
         listOf(miniBar, miniBacking).forEach {
             it.alpha = 0f
             it.animate().alpha(1f).setStartDelay(SETTLE_MS).setDuration(MOVE_MS).start()
         }
         // A short wait lets the page rearrange itself around the video first.
-        view.animate().scaleX(scale).scaleY(scale).translationX(x).translationY(y)
-            .setStartDelay(SETTLE_MS).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
-            .withEndAction {
-                moving = false
-                arrange()
-            }
-            .start()
+        animate(view, cornerPose(), SETTLE_MS) {
+            moving = false
+            arrange()
+        }
     }
 
     private fun canMinimise(): Boolean =
@@ -491,20 +495,16 @@ class MainActivity :
     private fun expand() {
         if (moving) return
         val playing = mini ?: return
-        val to = fullPosition()
-        if (to == null || overlay != null) return finishExpand()
+        if (contentWidth <= 0 || overlay != null) return finishExpand()
         moving = true
         miniBar.animate().alpha(0f).setStartDelay(0).setDuration(MOVE_MS).start()
         miniBacking.animate().alpha(0f).setStartDelay(0).setDuration(MOVE_MS).start()
-        playing.view.animate().scaleX(to.first).scaleY(to.first).translationX(0f).translationY(to.second)
-            .setStartDelay(0).setDuration(MOVE_MS).setInterpolator(DecelerateInterpolator(1.6f))
-            .withEndAction {
-                moving = false
-                miniBar.alpha = 1f
-                miniBacking.alpha = 1f
-                finishExpand()
-            }
-            .start()
+        animate(playing.view, fullPose()) {
+            moving = false
+            miniBar.alpha = 1f
+            miniBacking.alpha = 1f
+            finishExpand()
+        }
     }
 
     private fun finishExpand() {
@@ -1047,7 +1047,7 @@ class MainActivity :
             "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"
         const val SPLASH_LIMIT_MS = 6000L
         const val SETTLE_MS = 80L
-        const val MOVE_MS = 240L
+        const val MOVE_MS = 450L
 
         /** Height in dp kept below the mini player for the navigation bar. */
         const val MINI_BOTTOM = 72
